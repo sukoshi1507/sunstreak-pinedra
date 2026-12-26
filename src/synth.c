@@ -43,9 +43,16 @@ static void note(int in, double m, double dur, double vel, double pan, double se
   EACH(i, 4) { const double *p = d->o[i]; v->ph[i] = v->e[i] = 0; v->st[i] = 0; v->ca[i] = BL / (p[2] * sr); v->cd[i] = exp(-BL / (p[3] * .4 * sr)); v->cr[i] = exp(-BL / (p[5] * .35 * sr)); }
 }
 static void hit(int k, double vel) { if (nd == NDR) return; const int c = drums[k].c; __typeof__(DR[0]) *q = DR + nd++; q->b = &drums[k].s; q->i = 0; q->v = vel * drums[k].v; q->pl = cos((drums[k].p + 1) * .785) * 1.2; q->pr = sin((drums[k].p + 1) * .785) * 1.2; q->s = strchr("scTUV", c) ? .22 : .06; }
-void synSong(const char *id) { song = 0; EACH(i, nsong) if (!strcmp(songs[i].id, id)) song = songs + i; if (!song) return; tick = 0; spt = 60 / song->bpm / 4 * sr; dt = (int)fmin(DLN - 1, spt * 3); EACH(k, song->nt) song->tr[k].i = 0; fade = fadeTo = 1; EACH(i, nvo) VO[i].gate = 0; }
+static int inserting;
+static double stereo=1;
+void synSong(const char *id) {
+  stereo = inserting && !strcmp(id,"s0") ? .05 : 1;
+  inserting=0;
+  song = 0; EACH(i, nsong) if (!strcmp(songs[i].id, id)) song = songs + i; if (!song) return; tick = 0; spt = 60 / song->bpm / 4 * sr; dt = (int)fmin(DLN - 1, spt * 3); EACH(k, song->nt) song->tr[k].i = 0; fade = fadeTo = 1; EACH(i, nvo) VO[i].gate = 0; }
 void synFade(double v) { fadeTo = v; } void synVol(double m, double s) { musVol = m; sfxVol = s; }
-void synSfx(const char *n, double arg) { EACH(i, nsfx) if (!strcmp(sfxs[i].n, n)) EACH(k, sfxs[i].nl) if (nf < NFX) { __typeof__(&sfxs[i].l[k]) l = &sfxs[i].l[k]; __typeof__(FX[0]) *q = FX + nf++; memset(q, 0, sizeof *q); q->c = l->c; q->f0 = l->f0; q->f1 = l->f1; q->len = l->len; q->vol = l->vol; q->mr = l->mr; q->mi = l->mi; q->t = -l->d; q->k = strcmp(n, "near") ? 1 : 1 + (arg ? arg : 1) * .08; } }
+void synSfx(const char *n, double arg) {
+  if (!strcmp(n,"slide")) { ns=0; inserting=1; }
+  EACH(i, nsfx) if (!strcmp(sfxs[i].n, n)) EACH(k, sfxs[i].nl) if (nf < NFX) { __typeof__(&sfxs[i].l[k]) l = &sfxs[i].l[k]; __typeof__(FX[0]) *q = FX + nf++; memset(q, 0, sizeof *q); q->c = l->c; q->f0 = l->f0; q->f1 = l->f1; q->len = l->len; q->vol = l->vol; q->mr = l->mr; q->mi = l->mi; q->t = -l->d; q->k = strcmp(n, "near") ? 1 : 1 + (arg ? arg : 1) * .08; } }
 void synSay(const char *n, double w) { EACH(i, nvox) if (!strcmp(vox[i].n, n) && ns < NSAY) { SAY[ns].b = &vox[i].s; SAY[ns].p = 0; SAY[ns++].w = w; } }
 void synEngine(double on, double rpm, double v, double gas, double skid, double off, double tun) { ET[ON] = on; ET[RPM] = rpm; ET[VV] = v; ET[GAS] = gas; ET[SKID] = skid; ET[OFF] = off; ET[TUN] = tun; }
 
@@ -54,7 +61,9 @@ static void step(void) {
   if (tick >= song->len) { tick -= song->len - song->loop; EACH(k, song->nt) { Track *t = song->tr + k; t->i = 0; while (t->i < t->n && t->ev[t->i].t < tick) t->i++; } }
 }
 static void block(float *out, int n) {
-  static float mL[BL], mR[BL], sB[BL], fB[BL]; if (song && fade > .001) { step(); tick += n / spt; } fade += (fadeTo - fade) * .0016; memset(mL, 0, sizeof mL); memset(mR, 0, sizeof mR); memset(sB, 0, sizeof sB); memset(fB, 0, sizeof fB);
+  static float mL[BL], mR[BL], sB[BL], fB[BL]; if (song && fade > .001) { step(); tick += n / spt; } fade += (fadeTo - fade) * (inserting ? .048 : .0016);
+  if(stereo<1) stereo=fmin(1,stereo+n/(sr*1.15));
+  memset(mL, 0, sizeof mL); memset(mR, 0, sizeof mR); memset(sB, 0, sizeof sB); memset(fB, 0, sizeof fB);
 #define S(x) SIN[(int)(x) & SM]
   EACH(q, nvo) { __typeof__(VO[0]) *v = VO + q; if (!v->on) continue; const Ins *d = v->d; const double *A = AL[d->alg]; double pitch = 1, mx = 0, g[4], h[4], in[4], e1[4]; if (v->slide) { v->slide *= .93; if (fabs(v->slide) < .02) v->slide = 0; pitch *= pow(2, -v->slide / 12); }
     if (d->vib[0]) { v->vp += d->vib[0] * n / sr; pitch *= 1 + S(v->vp * SL) * d->vib[1] * fmin(1, fmax(0, (double)v->age / sr - d->vib[2]) * 4); } const double f = v->f * pitch * SL; const int rel = v->age >= v->gate; v->age += n;
@@ -73,6 +82,10 @@ static void block(float *out, int n) {
     double rv = 0; const double ri = (s + (x + y) * .3) * .16 + fB[i] * .035; EACH(k, 6) { const double o = cb[k].b[cb[k].i]; cb[k].l += (o - cb[k].l) * .55; cb[k].b[cb[k].i] = ri + cb[k].l * .8; if (++cb[k].i >= cb[k].n) cb[k].i = 0; rv += o; } EACH(k, 3) { const double o = ap[k].b[ap[k].i], z = rv + o * .5; ap[k].b[ap[k].i] = z; rv = o - z * .5; if (++ap[k].i >= ap[k].n) ap[k].i = 0; }
     double en = 0; if (E[ON] > .01) { const double f = 34 + E[RPM] * 118; ep += f / sr; ep2 += f * 1.5 / sr; const double a = S(ep * .5 * SL), nn = rnd(); elp += (nn - elp) * .06; en = S((ep + a * .34 + elp * .22 * (1 + E[OFF])) * SL) * .5 + S((ep2 * 2 + S(ep * SL) * (.18 + E[GAS] * .22)) * SL) * .26 * (.35 + E[GAS]); en = tanh(en * (1.3 + E[GAS])) * (.13 + E[GAS] * .09); elp2 += (en - elp2) * (.12 + E[RPM] * .25); en = elp2;
       ewind += (nn - ewind) * (.03 + E[VV] * .1); en += ewind * E[VV] * E[VV] * .13; if (E[SKID] > .02) { esk += (1010 + 130 * ewind + E[VV] * 200) / sr; en2 += (nn - en2) * .35; en += (S((esk + en2 * .25) * SL) * .05 + en2 * .05) * E[SKID]; } if (E[OFF] > .02) en += elp * E[OFF] * E[VV] * 1.1; en *= E[ON]; if (E[TUN] > .02) { en *= 1 + E[TUN] * .3; cb[0].b[cb[0].i] += en * .35 * E[TUN]; cb[3].b[cb[3].i] += en * .35 * E[TUN]; } }
+    if(stereo<1) {
+      const double delta=(mL[i]-mR[i])*.5*(1-stereo);
+      mL[i]-=delta; mR[i]+=delta;
+    }
     const double mv = musVol * duck, fx = (fB[i] + en) * sfxVol; double l = (mL[i] + x * .34 + rv * .5) * mv + fx, r = (mR[i] + y * .34 + rv * .46) * mv + fx; l *= .62; r *= .62; l /= 1 + fabs(l) * .3; r /= 1 + fabs(r) * .3; out[i * 2] = fmax(-1, fmin(1, l)); out[i * 2 + 1] = fmax(-1, fmin(1, r)); }
   // phases that only ever grow stay small enough for the table's integer index
   if (ep > 4096) ep -= 4096; if (ep2 > 4096) ep2 -= 4096; if (esk > 4096) esk -= 4096;

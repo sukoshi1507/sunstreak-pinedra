@@ -1,0 +1,4 @@
+const errs=[];addEventListener('error',e=>errs.push(e.message));const w=ms=>new Promise(r=>setTimeout(r,ms));const key=(c,t)=>dispatchEvent(new KeyboardEvent(t,{code:c,cancelable:true}));const tap=async c=>{key(c,'keydown');await w(60);key(c,'keyup')};
+await w(1200);const t0=performance.now();await tap('ArrowDown');await w(80);await tap('ArrowRight');await w(50);let n=0;while(load&&n++<600)await w(30);const loadMs=performance.now()-t0|0;await w(1500);const saved=JSON.parse(localStorage.getItem('sunstreak')).hd;
+await tap('ArrowUp');await tap('Enter');await w(500);key('ArrowUp','keydown');let fr=0,slow=0,l=performance.now();const t1=l;await new Promise(r=>{const f=t=>{fr++;if(t-l>25)slow++;l=t;t-t1<12000?requestAnimationFrame(f):r()};requestAnimationFrame(f)});
+const o={loadMs,saved,HD,W,H,state:G.state,v:Pl.v|0,fps:fr/12,slow,cv:[cv.width,cv.height],crt:store.d.crt,errs};if(0){await tap('KeyC');await w(200)}return JSON.stringify(o)

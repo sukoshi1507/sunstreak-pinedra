@@ -1,3 +1,14 @@
 const T_=n=>{for(let i=0;i<n;i++)natStep(1)}, tap=b=>{natPad(b,0,0);T_(2);natPad(0,0,0);T_(2)}, log=(...a)=>nat.print(...a);
 T_(30); tap(128); log('Start on the title ->',G.state); T_(60); natPad(1,0,0); T_(400); log('A held ->',G.state,Math.round(Pl.v*KMH)+' km/h'); const x=Pl.x; natPad(1|2048,0,0); T_(30); log('right ->',(Pl.x-x).toFixed(2)); natPad(2,0,0); T_(40); log('B brake ->',Math.round(Pl.v*KMH)+' km/h'); natPad(0,-1,0); const y=Pl.x; T_(30); log('stick left ->',(Pl.x-y).toFixed(2)); natPad(0,0,0);
-tap(128); log('Start ->',G.state); tap(128); log('Start ->',G.state); tap(64); log('Select ->',G.state); tap(512);tap(512);tap(1); log('Quit ->',G.state); T_(20); tap(512); const c=store.d.crt; tap(1); log('picture',c,'->',store.d.crt); G.score=7e6; finishRun(); log(G.state); tap(256);tap(1);tap(1);tap(1); log('entry ->',G.state,JSON.stringify(store.d.scores[0]));
+tap(128); log('Start ->',G.state); tap(128); log('Start ->',G.state); tap(64); log('Select ->',G.state); tap(512);tap(512);tap(1); log('Quit ->',G.state); T_(20); tap(512);tap(512);
+if (G.menu !== 2 || !MENU()[G.menu].includes('JUKEBOX') || jukebox.length !== 10) throw Error('jukebox menu');
+tap(2048); tap(1);
+if (jukebox[track] !== 's1') throw Error('select Mesa Runner');
+natStep(900);
+if (G.page || track !== 2) throw Error('interrupted song');
+for (let i = 0; i < 10; i++) tap(1024);
+if (track !== 2) throw Error('wrap playlist');
+tap(512);
+if (track !== 0 || G.menu !== 3) throw Error('return to title music');
+log('jukebox OK');
+const c=store.d.crt; tap(1); log('picture',c,'->',store.d.crt); if (c === store.d.crt) throw Error('smooth picture'); G.score=7e6; finishRun(); log(G.state); tap(256);tap(1);tap(1);tap(1); log('entry ->',G.state,JSON.stringify(store.d.scores[0]));

@@ -1,0 +1,63 @@
+--- a/src/main.c
++++ b/src/main.c
+@@ -150,6 +150,52 @@
+   if(!src || len!=sizeof(fb) || !(z>=1 && z<=5 && a>=0 && a<=H && d>=0 && d<=H))
+     return JS_ThrowRangeError(c,"tape image");
+   EACH(x,W) map[x]=(int)(W/2+(x+.5-W/2)/z);
++#if SUNSTREAK_HD
++  // The unmasked road covers the entire image. Reuse repeated scanlines.
++  int prev=-1, lo=0, hi=0;
++  EACH(y,H) {
++    int sy=(int)floor(a+(y+.5-d-a)/z);
++    if(sy<0 || sy>=H) continue;
++    const u32 *row=src+sy*W;
++    u32 *out=fb+y*W;
++    if(!masked) {
++      if(sy==prev) memcpy(out,out-W,W*sizeof(*out));
++      else {
++        _Static_assert(W%4==0,"four-pixel zoom groups");
++        for(int x=0;x<W;x+=4) {
++          out[x]=row[map[x]]; out[x+1]=row[map[x+1]];
++          out[x+2]=row[map[x+2]]; out[x+3]=row[map[x+3]];
++        }
++      }
++    } else {
++      // Only a narrow part of the transparent car layer contains pixels.
++      // Test source blocks before following the per-pixel zoom lookup.
++      if(sy!=prev) {
++        lo=map[0]; hi=map[W-1]+1;
++#if defined(__ARM_NEON)
++        while(lo+16<=hi) {
++          const u32 *p=row+lo;
++          uint32x4_t bits=vorrq_u32(vld1q_u32(p),vld1q_u32(p+4));
++          bits=vorrq_u32(bits,vorrq_u32(vld1q_u32(p+8),vld1q_u32(p+12)));
++          if(vget_lane_u64(vreinterpret_u64_u32(vorr_u32(vget_low_u32(bits),vget_high_u32(bits))),0)) break;
++          lo+=16;
++        }
++#endif
++        while(lo<hi && !row[lo]) lo++;
++        while(hi>lo && !row[hi-1]) hi--;
++        if(lo==hi) lo=hi=0;
++        else {
++          int left=0,right=W;
++          while(map[left]<lo) left++;
++          while(map[right-1]>=hi) right--;
++          lo=left; hi=right;
++        }
++      }
++      for(int x=lo;x<hi;x++) if(row[map[x]]) out[x]=row[map[x]];
++    }
++    prev=sy;
++  }
++#else
+   EACH(y,H) {
+     int sy=(int)floor(a+(y+.5-d-a)/z);
+     if(sy<0 || sy>=H) continue;
+@@ -158,6 +204,7 @@
+       if(!masked || v) fb[y*W+x]=v;
+     }
+   }
++#endif
+   return UNDEF;
+ }
+ FN(tapeReveal) {

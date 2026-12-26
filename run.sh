@@ -4,7 +4,9 @@
 cd "$(dirname "$0")" || exit 1
 PKG=$PWD
 export LD_LIBRARY_PATH=/media/fat/pinedra/lib
-[ -f /media/fat/pinedra/settings.sh ] && . /media/fat/pinedra/settings.sh "${PND_GAME:-sunstreak}"
+# The two launchers share game progress and settings.
+export PND_GAME=sunstreak
+[ -f /media/fat/pinedra/settings.sh ] && . /media/fat/pinedra/settings.sh "$PND_GAME"
 [ "${pnd_data_ok-1}" ] || exit 1
 D=${pnd_data:-/media/fat/games/pinedra/sunstreak}
 mkdir -p "$D" || exit 1
