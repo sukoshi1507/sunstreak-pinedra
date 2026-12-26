@@ -1,6 +1,35 @@
 # SUNSTREAK sur Pinedra : notes de travail (26/12/2026)
 
-**Sources.** Le JavaScript de `game/` et de `../work/sunstreak-src` produit les mêmes fichiers SD et HD en 0.5.0. Les tests de conduite utilisent des profils temporaires.
+## SUNSTREAK 1.0 · préparation de la publication 1.0.1
+
+La version publique reprend le code et les données de la 0.5.1. Seuls les deux fichiers VERSION des archives changent. La machine de test et les arbres de travail restent en 0.5.1. Conserver les deux manifestes. Le dépôt principal contient la procédure dans PASSATION-1.0.md.
+
+**Sources.** Le JavaScript de `game/` et de `../work/sunstreak-src` produit les mêmes fichiers SD et HD en 0.5.1. Les tests de conduite utilisent des profils temporaires.
+
+## 0.5.1 · Performances sur MiSTer · 26 décembre 2026
+
+Les deux éditions Pinedra portent le même numéro. En SD, seul le fichier VERSION change. Le code de jeu et le binaire SD sont identiques à ceux mesurés en début de session. La HD garde sa définition de 640 × 360.
+
+Dans la version HD, les dix bandes du cycle jour/nuit sont appliquées pendant la copie du ciel, en conservant la source pour les reflets. Le tampon des teintes est réutilisé à éclairage constant. Les 66 étoiles utilisent le catalogue du jeu et sont dessinées en C. Le voile de brume ne réécrit que les pixels sélectionnés par le tramage. La route mouillée ou vitrée utilise un ton médian et un reflet à parts égales. Les grandes façades de Neon City sont échantillonnées par paires de colonnes. Ces deux simplifications modifient légèrement le détail du décor. La circulation, les particules, les commandes et les règles de course sont conservées.
+
+Le scénario `tools/tests/tour-050-live.js` compte les nouvelles images dessinées sur 300 pas par scène avec le son et les effets actifs. Les changements forcés de monde sont en dehors des fenêtres. La moyenne de chaque fenêtre ne garantit pas 60 i/s à chaque instant.
+
+| Grand Tour, images/s | SD | HD 0.5.0 | HD 0.5.1 |
+|---|---:|---:|---:|
+| Hydro Rush | 60,00 | 60,00 | 60,00 |
+| Neon City de nuit | 60,00 | 46,53 | 59,37 |
+| Dino Volcano sous les cendres | 60,00 | 58,27 | 59,37 |
+| Cosmic Highway | 59,80 | 51,92 | 59,32 |
+
+Sur le scénario HD complet, y compris les mises en place et les sauts artificiels entre mondes, le rapport donne 58,89 images/s en moyenne sur les fenêtres de deux secondes, avec un minimum de 52,24. Les 60 i/s constants restent à atteindre.
+
+Contrôles annexes effectués sur PC et sous QEMU Cortex-A9. Les huit itinéraires et le partage des scores passent sur PC. La conduite continue aboutit à 11 537 578 points dans les deux résolutions. Les tests ARM smoke, daylight, tour et sky-mask passent aussi. Le test gloss couvre 11 264 combinaisons de reflet et de découpage. Les 19 captures PC comparent les optimisations de ciel à la variante qui avait déjà les simplifications de route et de façades.
+
+Les 20 fichiers installés ont été vérifiés deux fois par SHA-256. Les quatre fichiers remplacés ont été revérifiés dans `/media/fat/.ss-perf.9War0R/previous`. Les archives locales sont dans `../work/sunstreak-backup-0.5.0.Vfp5Ln`. Les essais Pinedra utilisent un profil temporaire.
+
+En course classique HD installée, `tools/tests/steady.js` compte 2 876 images sur 48,04 s, soit 59,86 i/s. Les huit fenêtres de six secondes donnent dans l’ordre 60,00 · 59,66 · 60,00 · 59,50 · 59,85 · 60,03 · 60,00 · 59,86 i/s. Avec les mises en place, le minimum sur deux secondes est de 57,94 i/s. Le transfert vidéo moyen prend 3,37 ms.
+
+Le contrôle final a retrouvé MENU. Les fichiers temporaires du banc ont été retirés et la connexion de test fermée.
 
 ## 0.5.0 · Grand Tour · 26 décembre 2026
 

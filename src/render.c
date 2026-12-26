@@ -720,12 +720,54 @@ static void span(const Row *r, double a, double b, int mat) {
   if (mat == SEA && V.sunX > -9000 && r->z > 14) { const double w = 5 * K + (r->y - V.hor) * .5; const u32 g = q565(p3(r->pal->sa)); for (int x = imax(x0, (int)(V.sunX - w)); x < imin(x1, cl(V.sunX + w)); x++) if (bay(x + (int)(V.time * 9), r->y * 3 + (int)(V.time * 4)) < 26 - fabs(x - V.sunX) / w * 22) q[x] = g; }
 }
 static void flat(const Row *r, double a, double b, u32 c) { if (b < 0) return; int x0 = imax(0, rnd(a)), x1 = imin(W, imax(rnd(b), x0 + (r->s > 1.6 * K))); while (x0 < x1) r->row[x0++] = c; }
+#if SUNSTREAK_HD
+// Reflective asphalt uses a single midtone on each scanline under the
+// moving sky pattern. Keep its palette band, fog, Bayer grid and road
+// markings. Neither the world projection nor the car is downsampled.
+static void gloss(const Row *r,const u32 *mirror,int a,int b,int wob,int lim){
+  if (a>=b) return;
+  u32 *out=r->row;
+  const u32 c=matPal(r->pal,ROAD,fl(r->wz/9)&1,r->fg,r->fogC)[MS/2];
+  int x=a;
+#if defined(__ARM_NEON)
+  const uint32x4_t base=vdupq_n_u32(c), bits=vdupq_n_u32(0x00f8fcf8);
+  const uint32x4_t alpha=vdupq_n_u32(0xff000000);
+  const int p=r->y&1;
+  const uint32x4_t pattern={bay(p,r->y),bay(2+p,r->y),bay(4+p,r->y),bay(6+p,r->y)};
+  const uint32x4_t mask=vcltq_u32(pattern,vdupq_n_u32(lim));
+  for(;x<b && ((x&7)||x+wob<0);x++)
+    out[x]=bay(x,r->y)<lim?q565(mixc(c,mirror[imax(0,imin(W-1,x+wob))],128)):c;
+  const int end=imin(b,W-wob)-7;
+#define GLOSS_LANES(P) do { \
+    for(;x<end;x+=8) { \
+      const uint32x4x2_t sky=vld2q_u32(mirror+x+wob); \
+      const uint8x16_t avg=vhaddq_u8(vreinterpretq_u8_u32(base),vreinterpretq_u8_u32(sky.val[P])); \
+      const uint32x4_t mix=vorrq_u32(alpha,vandq_u32(vreinterpretq_u32_u8(avg),bits)); \
+      uint32x4x2_t pair; pair.val[P]=vbslq_u32(mask,mix,base);pair.val[1-P]=base; \
+      vst2q_u32(out+x,pair); \
+    } \
+  } while (0)
+  if (p) GLOSS_LANES(1); else GLOSS_LANES(0);
+#undef GLOSS_LANES
+#endif
+  for(;x<b;x++) out[x]=bay(x,r->y)<lim?q565(mixc(c,mirror[imax(0,imin(W-1,x+wob))],128)):c;
+}
+#endif
 static void groundRow(const Row *r, int seg, const Stage *S) {
   const int sc = tsec[seg] % 3; const double s = r->s, X = r->X, wz = r->wz, hw = S->half * s, eL = X - hw, eR = X + hw;
   if (!ttun[seg]) EACH(side, 2) { const int sg = side ? 1 : -1; double e = side ? eR : eL, w = 0; const Strip *l = S->s[sc][side]; EACH(i, S->ns[sc][side]) { w += l[i].w; double n = X + sg * (S->half + w) * s; if (TX[l[i].m].shore) n += sg * (sin(wz * .07) * 1.6 + sin(V.time * 1.3 + wz * .11) * .9) * s; n = rnd(side ? fmin(n, W) : fmax(n, 0)); if (side) span(r, rnd(e), n, l[i].m); else span(r, n, rnd(e), l[i].m); e = n; if (side ? e >= W : e <= 0) break; } }
   else span(r, 0, W, ROAD);
-  const int a = rnd(clampd(eL, -9999, 99999)), b = rnd(clampd(eR, -9999, 99999)), y = r->y; span(r, a, b, ROAD);
-  if (S->fl & (WET | GLASS | ICE)) { const int my = rnd(V.hor - (y - V.hor) * .8 - 1); if (my >= 0) { const int wet = S->fl & WET, wob = rnd(sin(wz * 1.7 + V.time * 4) * (wet ? 2.4 : 1) * K), lim = wet ? 30 : S->fl & GLASS ? 24 : 15, k = wet ? 150 : 120; const u32 *m = reflection + imax(0,imin(H-1,my-skyShift)) * W; reflectRow(r->row,m,y,imax(0,a),imin(W,b),wob,lim,k); } }
+  const int a = rnd(clampd(eL, -9999, 99999)), b = rnd(clampd(eR, -9999, 99999)), y = r->y;
+  const int my = rnd(V.hor - (y - V.hor) * .8 - 1);
+  if(SUNSTREAK_HD && !syncSizes && my>=0 && (S->fl & (WET | GLASS))) {
+#if SUNSTREAK_HD
+    const int wet=S->fl&WET,wob=rnd(sin(wz*1.7+V.time*4)*(wet?2.4:1)*K);
+    gloss(r,reflection+imax(0,imin(H-1,my-skyShift))*W,imax(0,a),imin(W,b),wob,wet?30:24);
+#endif
+  } else {
+  span(r, a, b, ROAD);
+  if (S->fl & (WET | GLASS | ICE)) { if (my >= 0) { const int wet = S->fl & WET, wob = rnd(sin(wz * 1.7 + V.time * 4) * (wet ? 2.4 : 1) * K), lim = wet ? 30 : S->fl & GLASS ? 24 : 15, k = wet ? 150 : 120; const u32 *m = reflection + imax(0,imin(H-1,my-skyShift)) * W; reflectRow(r->row,m,y,imax(0,a),imin(W,b),wob,lim,k); } }
+  }
   const u32 rc = q565(mixc(r->pal->c[2 + (fl(wz / 3) & 1)], r->fogC, r->fg * 16)), lc = q565(mixc(r->pal->c[4], r->fogC, r->fg * 16)); const double rw = .85 * s, lw = .17 * s;
   flat(r, eL - rw, eL, rc); flat(r, eR, eR + rw, rc); flat(r, eL + s * .45, eL + s * .45 + lw, lc); flat(r, eR - s * .45 - lw, eR - s * .45, lc);
   if (fmod(wz, 12) < 5) { double l = S->half / 3 * s; flat(r, X - l - lw / 2, X - l + lw / 2, lc); flat(r, X + l - lw / 2, X + l + lw / 2, lc); }
@@ -735,6 +777,54 @@ static void groundRow(const Row *r, int seg, const Stage *S) {
 // ---- walls: textured quads along the road
 typedef struct { double X, Y, s, z, wx; } Proj;
 #if SUNSTREAK_HD
+// The city walls fill up to half of the screen. Paint pairs of columns
+// in short bands to keep adjacent framebuffer lines resident in L1.
+typedef struct {
+  const u32 *pal;
+  const u8 *strip;
+  int start,end,v,delta;
+} CityPair;
+static u8 tower[5][TS][TS];
+static const Tex *citySource;
+static void cityWall(const Proj *p1,const Proj *p2,const Tex *t,
+                     double off,double xf,double dx,double tf,double tn,
+                     const Pal *pal,u32 fogC,int ns,int a,int b) {
+  if (citySource!=t) {
+    EACH(l,5) EACH(u,TS) EACH(v,TS) tower[l][u][v]=t->m[l][v*TS+u]&(MS-1);
+    citySource=t;
+  }
+  CityPair columns[W/2];
+  int first=H,last=0;
+  const double scale=FOC*fmax(3,fabs(off));
+  for(int x=a;x<b;x+=2) {
+    const double k=clampd((x+1.-xf)/dx,0,1),s=lerp(p2->s,p1->s,k);
+    const double top=lerp(tf,tn,k),base=lerp(p2->Y,p1->Y,k);
+    CityPair *c=columns+((x-a)>>1);
+    c->start=imax(0,cl(top-.5)); c->end=imin(H,cl(base-.5));
+    if(c->start>=c->end) continue;
+    first=imin(first,c->start); last=imax(last,c->end);
+    const double z=FOC/s, wz=V.camZ+z, step=TS/(s*26);
+    c->pal=matPal(pal,WALL,fl(wz/20)&1,fogLv(z),fogC);
+    const double f=fmax(z*z/scale*t->sc*.7,TS/fmax(1,base-top));
+    int l=f<1.5 ? 0 : f<3 ? 1 : f<6 ? 2 : f<12 ? 3 : 4;
+    c->strip=tower[l][(fl(wz*t->sc)+ns)&TM];
+    c->delta=rnd(step*65536.); c->v=rnd((base-c->start)*step*65536.);
+  }
+  for(int band=first;band<last;band+=24) {
+    for(int x=a;x<b;x+=2) {
+      CityPair *c=columns+((x-a)>>1);
+      const int top=imax(band,c->start),end=imin(band+24,c->end);
+      if (top>=end) continue;
+      const u8 *tx=c->strip; const u32 *p=c->pal;
+      int v=c->v,step=c->delta;
+      for(int y=top;y<end;y++,v-=step){
+        u32 value=p[tx[TM-((v>>16)&TM)]];
+        fb[y*W+x]=value; fb[y*W+x+1]=value;
+      }
+      c->v=v;
+    }
+  }
+}
 // The 2560-byte framebuffer stride maps many rows onto the same L1 sets.
 // Draw tall crystal columns in short bands so adjacent columns share lines.
 typedef struct {
@@ -814,6 +904,12 @@ static void wall(const Proj *p1, const Proj *p2, double off, double h1, double h
   const double xn = p1->X + off * p1->s, xf = p2->X + off * p2->s; const Tex *t = TX + tex; if ((xn < 0 && xf < 0) || (xn >= W && xf >= W)) return; int a = cl(clampd(fmin(xn, xf), -9999, 99999) - .5), b = cl(clampd(fmax(xn, xf), -9999, 99999) - .5); if (b <= a) { if (b < a) return; b = a + 1; } a = imax(0, a); b = imin(W, b);
   const double dx = xn - xf ? xn - xf : 1e-6, tn = p1->Y - h1 * p1->s, tf = p2->Y - h2 * p2->s; const int soft = tex == T_RAIL || tex == T_NEON || tex == T_TUN || tex == T_BAM, city = tex == T_CITY, ns = city ? seg / 5 * 23 : 0;
 #if SUNSTREAK_HD
+  if(!syncSizes && city && mat==WALL && b-a>=8) {
+    const int end=b-((b-a)&1);
+    cityWall(p1,p2,t,off,xf,dx,tf,tn,pal,fogC,ns,a,end);
+    if(end==b) return;
+    a=end;
+  }
   if(!syncSizes && V.stage==7 && mat==WALL && !city && b-a>=8 &&
      (p1->s*h1>64 || p2->s*h2>64)) {
     crystals(p1,p2,t,off,xf,dx,tf,tn,pal,fogC,a,b);
@@ -870,6 +966,7 @@ static int copyCosmicSky(const u32 *sky, const Proj *pr, int sg) {
   for (int n=0; n<DRAW && bottom; ++n) {
     const Proj *p=pr+n, *q=p+1;
     int a=imax(0,cl(q->Y-.5)), b=imin(bottom,cl(p->Y-.5));
+    if (a<V.hor) break; // Preserve complete sky rows for the daylight pass.
     if (b<=a) continue;
     const double half=ST[tst[imin(NSEG-1,sg+n)]].half;
     int left=imax(0,imax(rnd(p->X-half*p->s),rnd(q->X-half*q->s))+1);
@@ -914,8 +1011,36 @@ void renderWorld(double pos, double ox, double ohor, double lift, const Moving *
 #if SUNSTREAK_HD
   if (si==7 && vd && !next && TX[ROAD].on) copyRows = copyCosmicSky(sky,PR,sg);
 #endif
-  const int first = imin(copyRows,imax(0,skyShift)), last = imin(copyRows,H+skyShift);
-  for (int y=0;y<first;y++) memcpy(fb+y*W,sky,W*4);
+  int tinted=0;
+#if SUNSTREAK_HD
+  // Use the unmodified source for road reflections. Stars and the moon
+  // still run in viewSync after this copy and before road and traffic.
+  if(mv && mv->bands && !inT) {
+    for(int k=0;k<10;k++){
+      const u32 color=mv->bands[k], level=mv->bands[10+k];
+      const int end=imin(copyRows,(k+1)*hor/10);
+      for(;tinted<end;tinted++){
+        const int y=tinted;
+        const u32 *src=sky+imax(0,imin(H-1,y-skyShift))*W;
+        u32 *dst=fb+y*W;
+#ifdef __ARM_NEON
+        const uint32x4_t a={bay(0,y),bay(1,y),bay(2,y),bay(3,y)};
+        const uint32x4_t b={bay(4,y),bay(5,y),bay(6,y),bay(7,y)};
+        const uint32x4_t ma=vcltq_u32(a,vdupq_n_u32(level)),mb=vcltq_u32(b,vdupq_n_u32(level));
+        const uint32x4_t col=vdupq_n_u32(color);
+        for(int x=0;x<W;x+=8){
+          vst1q_u32(dst+x,vbslq_u32(ma,col,vld1q_u32(src+x)));
+          vst1q_u32(dst+x+4,vbslq_u32(mb,col,vld1q_u32(src+x+4)));
+        }
+#else
+        EACH(x,W) dst[x]=bay(x,y)<level?color:src[x];
+#endif
+      }
+    }
+  }
+#endif
+  const int first=imin(copyRows,imax(tinted,skyShift)), last=imax(first,imin(copyRows,H+skyShift));
+  for (int y=tinted;y<first;y++) memcpy(fb+y*W,sky,W*4);
   if (last>first) memcpy(fb+first*W,sky+(first-skyShift)*W,(last-first)*W*4);
   for (int y=last;y<copyRows;y++) memcpy(fb+y*W,sky+(H-1)*W,W*4);
   for (int i=visible*W; i<H*W; i++) fb[i]=V.fogI;

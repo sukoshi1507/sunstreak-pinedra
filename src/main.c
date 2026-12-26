@@ -177,6 +177,15 @@ FN(world) { // pos, x, hor, lift, head, time, items, view, item, hero, positions
   JSValue l = JS_GetPropertyStr(c, items, "length"); int n = Z(c, l); JS_FreeValue(c,l);
   if (n > MAX_MOVING) n = MAX_MOVING;
   Moving m = { data, onView, onItem, onHero, n, data+MAX_MOVING, data };
+#if SUNSTREAK_HD
+  u32 bands[20];
+  if(ac>12 && !JS_IsNull(av[12])){
+    const void *buf=JS_GetArrayBuffer(c,&len,av[12]);
+    if(!buf || len!=sizeof bands)return JS_ThrowRangeError(c,"sky bands");
+    memcpy(bands,buf,sizeof bands);
+    m.bands=bands;
+  }
+#endif
   renderWorld(N(c,av[0]),N(c,av[1]),N(c,av[2]),N(c,av[3]),&m);
   return failed ? JS_EXCEPTION : UNDEF;
 }
@@ -187,6 +196,24 @@ FN(material) { const u32 *m = palMat((int)vb[4], (int)vb[12], Z(c, av[0])); JSVa
 FN(setGone) { gone[Z(c, av[0])] = Z(c, av[1]); return UNDEF; }
 
 // ---- light, weather and screen effects (the loops of 07_render.js and 11_screens.js)
+#if SUNSTREAK_HD
+// Reuse the game's seeded star catalogue and the same 2px/5px footprints.
+FN(nightStars) {
+  size_t len;
+  const double *stars=(const double *)JS_GetArrayBuffer(c,&len,av[0]);
+  if(!stars || len!=66*3*sizeof(double))return JS_ThrowRangeError(c,"stars");
+  const int shift=Z(c,av[1])%W;
+  const double limit=N(c,av[2]);
+  for(int j=0;j<66;j++,stars+=3){
+    if(stars[2]>limit) continue;
+    const int x=((int)(stars[0]*W)-shift+W)%W, y=(int)(stars[1]*V.hor*.8);
+    const u32 color=stars[2]<.2 ? 0xffffffff : 0xffffd8c8;
+    px(x,y,color);px(x+1,y,color);px(x,y+1,color);px(x+1,y+1,color);
+    if(stars[2]<.08) for(int i=-2;i<=2;i++){px(x+i,y,color);px(x,y+i,color);}
+  }
+  return UNDEF;
+}
+#endif
 FN(shade) {
   const int left = Z(c,av[0]), top = Z(c,av[1]);
   const int right = (int)fmin(W,ceil(left+N(c,av[2])));
@@ -194,6 +221,24 @@ FN(shade) {
   const u32 color = U(c,av[4]);
   const int level = (int)ceil(N(c,av[5]));
   if (level <= 0) return UNDEF;
+#if SUNSTREAK_HD
+  // The storm veil covers at most 16 of 64 sites. Avoid a full read /
+  // modify / write pass over every sky row for these sparse patterns.
+  if(level<=16 && left==0 && right==W) {
+    for(int y=top<0 ? 0 : top; y<bottom; y++) {
+      int pos[4],n=0;
+      for(int j=0;j<8;j++) if(bay(j,y)<level) pos[n++]=j;
+      u32 *row=fb+y*W;
+      switch(n){
+        case 4: for(int x=0;x<W;x+=2) row[x]=color;break;
+        case 3: for(int x=0;x<W;x+=8) row[x+pos[0]]=row[x+pos[1]]=row[x+pos[2]]=color;break;
+        case 2: for(int x=0;x<W;x+=8) row[x+pos[0]]=row[x+pos[1]]=color;break;
+        case 1: for(int x=0;x<W;x+=8) row[x+pos[0]]=color;break;
+      }
+    }
+    return UNDEF;
+  }
+#endif
   for (int y=top<0 ? 0 : top; y<bottom; y++) {
     int x=left<0 ? 0 : left;
     u32 *row=fb+y*W;
@@ -644,6 +689,9 @@ FN(dump) { const char *s = JS_ToCString(c, av[0]); FILE *f = fopen(s, "ab"); if 
 FN(now) { return JS_NewFloat64(c, SDL_GetPerformanceCounter() * 1e3 / SDL_GetPerformanceFrequency()); }
 static const JSCFunctionListEntry nat[] = {
 #define F(n, a) JS_CFUNC_DEF(#n, a, n)
+#if SUNSTREAK_HD
+  F(nightStars, 3),
+#endif
   F(lane, 6), F(deckLoad, 2), F(deckDraw, 1), F(tapeZoom, 5), F(tapeReveal, 2), F(holdTape, 1), F(world, 12), F(spr, 7), F(shadow, 4), F(sprites, 0), F(material, 1), F(setGone, 2), F(shade, 6), F(rect, 5), F(beam, 1), F(wetHero, 3), F(exhaust, 3), F(puff, 5), F(flare, 0), F(quake, 2), F(logo, 6), F(weather, 6), F(exactSizes, 1), F(font, 2), F(stroke, 3), F(text, 7), F(big, 17), F(blit, 5),
   F(gantry, 1), F(gauges, 2),
   F(song, 1), F(fade, 1), F(sfx, 2), F(say, 2), F(vols, 2), F(engine, 7), F(load, 1), F(save, 2), F(ghost, 6), F(display, 1), F(print, 1), F(dump, 1), F(now, 0) };

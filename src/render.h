@@ -35,7 +35,7 @@ extern struct View { double hor, camX, camY, camZ, head, time, sunX, sunY, prog,
 extern int syncSizes; int loadSizes(const char *file), makeSizes(const char *file);
 int loadData(const char *file);
 // Called while the world is drawn: once the view is known, for each moving thing from far to near, and for the player's car.
-typedef struct { void *u; void (*view)(void *); void (*item)(void *, int i, double X, double Y, double s, int fog, u32 fogC, double z); void (*hero)(void *); int n; const double *z, *x; } Moving;
+typedef struct { void *u; void (*view)(void *); void (*item)(void *, int i, double X, double Y, double s, int fog, u32 fogC, double z); void (*hero)(void *); int n; const double *z, *x; const u32 *bands; } Moving;
 void renderWorld(double pos, double x, double hor, double lift, const Moving *m);
 typedef struct { const char *name; double wm, off; int np; const u32 *pal; } SprInfo;
 int sprInfo(int i, SprInfo *o); void ghostSprite(int id, double cx, double by, double width, int alpha, u32 tint);

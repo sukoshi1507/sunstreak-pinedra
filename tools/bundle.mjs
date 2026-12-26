@@ -60,7 +60,7 @@ files['04_props'] += "\nfor (const n in P) { P[n].nid = SC['P:' + n].nid; P[n].p
 // the world
 { const t = files['07_render'], keep = t.match(/^(?:let FOC|const V|const TH) .*$/gm); if (keep.length !== 3) throw Error('07_render constants'); files['07_render'] = keep.join('\n').replace('let FOC = 200;', 'const FOC = 200 * K;') + `
 const MATN = ${JSON.stringify(JSON.parse(fs.readFileSync(M)))}, PAL = { stars: 0, dark: 0, sun: null, m: new Proxy({}, { get: (t, n) => { const i = MATN.indexOf(n); return i < 0 ? undefined : nat.material(i); } }) }, SUN = { k: 0 };
-function viewSync() { V.hor = VB[0]; V.camX = VB[1]; V.camY = VB[2]; V.camZ = VB[3]; V.stage = VB[4]; V.prog = VB[5]; V.tunnel = VB[6]; V.sunX = VB[7]; V.sunY = VB[8]; PAL.stars = VB[9]; if (VB[10] < 0) PAL.sun = null; else { SUN.k = VB[10]; PAL.sun = SUN; } PAL.dark = VB[11]; V.pal = PAL; if(G.tour)climateSky(); }
+function viewSync() { V.hor = VB[0]; V.camX = VB[1]; V.camY = VB[2]; V.camZ = VB[3]; V.stage = VB[4]; V.prog = VB[5]; V.tunnel = VB[6]; V.sunX = VB[7]; V.sunY = VB[8]; PAL.stars = VB[9]; if (VB[10] < 0) PAL.sun = null; else { SUN.k = VB[10]; PAL.sun = SUN; } PAL.dark = VB[11]; V.pal = PAL; if(G.tour)climateSky(${hd ? 'true' : ''}); }
 const maxMoving = 256, positions = new Float64Array(maxMoving * 4 + 1);
 positions[maxMoving * 4] = STAGES.reduce((mask, stage, i) => stage.wet ? mask | (1 << i) : mask, 0);
 function renderWorld(o) {
@@ -72,9 +72,39 @@ function renderWorld(o) {
     positions[i + maxMoving * 2] = it.carId || 0;
     positions[i + maxMoving * 3] = it.w || 0;
   }
-  nat.world(o.pos, o.x, o.hor, o.lift || 0, V.head, V.time, o.items, viewSync, drawItem, o.hero, positions.buffer, G.tapeView ?? -1);
+  nat.world(o.pos, o.x, o.hor, o.lift || 0, V.head, V.time, o.items, viewSync, drawItem, o.hero, positions.buffer, G.tapeView ?? -1${hd ? ", skyLighting()" : ""});
 }
 `; }
+// HD combines the ten daylight bands with the initial sky copy.
+if (hd) {
+  sub('10_climate', 'function climateSky() {', `const bands = new Uint32Array(20), starsHD = new Float64Array(tourStars.flat());
+let lastDusk=-1,lastDark=-1,lastDawn=-1;
+function skyLighting() {`);
+  cut('10_climate', '  if (!c || G.state !== \'race\' || V.tunnel) return;', '  const {dusk, darkness, dawn} = c;', `  if (!c || G.state !== 'race') return null;
+  const {dusk, darkness, dawn} = c;
+  if (dusk===lastDusk && darkness===lastDark && dawn===lastDawn) return bands.buffer;
+  lastDusk=dusk;lastDark=darkness;lastDawn=dawn;`);
+  sub('10_climate','    const y = Math.floor(k*hor/10), h = Math.floor((k+1)*hor/10)-y;', '');
+  sub('10_climate', '    shade(0,y,W,h,sky,level);\n  }', `    bands[k]=sky; bands[10+k]=level;
+  }
+  return bands.buffer;
+}
+function climateSky(tinted=false) {
+  const c=G.tour?.climate;
+  if (!c || G.state !== 'race' || V.tunnel) return;
+  const hor=Math.round(V.hor);
+  // A standalone draw has no native background copy.
+  if (!tinted) {
+    skyLighting();
+    for(let k=0;k<10;k++){
+      const y=Math.floor(k*hor/10);
+      shade(0,y,W,Math.floor((k+1)*hor/10)-y,bands[k],bands[k+10]);
+    }
+  }`);
+  cut('10_climate','  const shift = Math.round(V.head * .1 * K);','  tourMoon(c, hor);',
+    `  nat.nightStars(starsHD.buffer, Math.round(V.head * .1 * K), c.darkness * (1 - .5*c.storm));
+  tourMoon(c, hor);`);
+}
 sub('10_game', 'q.gone = 1;', 'q.gone = 1; BROKEN.push(q); nat.setGone(q.n, 1);'); sub('10_game', 'for (const pp of T.props) if (pp) for (const p of pp) p.gone = 0;', 'for (const q of BROKEN) { q.gone = 0; nat.setGone(q.n, 0); } BROKEN.length = 0;');
 // The seven views for each car are exported consecutively. Resolve once per spawn.
 sub('10_game', 'hit: 0, tx: 0 });', `hit: 0, tx: 0 });
