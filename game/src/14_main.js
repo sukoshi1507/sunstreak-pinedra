@@ -49,7 +49,7 @@ function tick() {
   } else if (S === 'interlude') interludeTick(p);
   else if (S === 'flight') {
     if (p.pause || p.esc) pause();
-    else if (bonusTick(G.flight, { l:keys.l || touch.l || gpS.l, r:keys.r || touch.r || gpS.r,
+    else if ((G.interlude?.mode===2 ? hydroTick : bonusTick)(G.flight, { l:keys.l || touch.l || gpS.l, r:keys.r || touch.r || gpS.r,
       g:keys.u || gpS.g || touch.g, b:keys.d || touch.b || gpS.b, ax:gpS.ax })) { if(G.tour) tourBonusFinish(); else finishBonus(); }
   } else if (S === 'bonusResult') {
     if (p.l || p.r) chooseArcade(p.r ? 1 : -1);

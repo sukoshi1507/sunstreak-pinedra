@@ -1,5 +1,5 @@
 // Parcours continu, sans déplacer la voiture ni ajuster le chrono.
-// Le pilote automatique choisit sa file. Les deux vols se jouent jusqu'au bout.
+// Le pilote automatique choisit sa file. Les trois bonus se jouent jusqu'au bout.
 (() => {
   const native=typeof natTick==='function', step=native?natTick:tick;
   const log=native?nat.print:console.log;
@@ -23,7 +23,7 @@
     if(n%180===0)draw();
   }
   draw();
-  if(G.state!=='tourFinish' || legs!==5 || flights!==2 || duels!==5 ||
+  if(G.state!=='tourFinish' || legs!==5 || flights!==3 || duels!==5 ||
     tourBest(G.tour.route)!==G.score)throw Error('missing finish '+G.state);
   log('TOUR_DRIVE_OK',W,legs,flights,duels,G.tour.wins,G.tour.route+1,G.score);
 })();

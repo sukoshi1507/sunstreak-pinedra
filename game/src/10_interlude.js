@@ -2,7 +2,7 @@
 // G.interlude conserve le bilan jusqu’à la validation. Le décompte routier
 // reste gelé pendant le briefing, le vol et le retour de mission.
 function tourBonus(mode) {
-  G.interlude = { mode, skip: false, done: false, flight: bonusCreate(mode) };
+  G.interlude = { mode, skip: false, done: false, flight: mode===2?hydroCreate():bonusCreate(mode) };
   audio.engine(0);
   audio.fade(.55);
   setState('interlude');
@@ -13,7 +13,7 @@ function tourBonusFinish() {
   if (!i || i.done || !G.flight) return;
   const b = G.flight;
   i.done = true;
-  i.seconds = Math.min(10, Math.floor(b.score / 4000)) + (b.bossDown ? 2 : 0);
+  i.seconds = i.mode===2 ? Math.floor(b.gates/2) : Math.min(10, Math.floor(b.score / 4000)) + (b.bossDown ? 2 : 0);
   G.time += i.seconds;
   G.score += b.score;
   G.flight = null;
@@ -42,7 +42,7 @@ function interludeTick(p) {
   if (p.ok) {
     G.flight = i.flight;
     audio.fade(1);
-    audio.song(i.mode ? 4 : 7);
+    audio.song(i.mode===2 ? 0 : i.mode ? 4 : 7);
     audio.sfx('coin');
     setState('flight');
   }
@@ -50,6 +50,7 @@ function interludeTick(p) {
 
 function interludeDraw() {
   const i = G.interlude, b = i.flight;
+  if(i.mode===2)return hydroBrief(i);
   if (!b.art || b.art.w !== W) b.art = bonusArtwork(i.mode);
   const a = b.art, accent = i.mode ? CYAN : YEL;
   const stamp = (s,x,y) => blit(s, UX(x) - (s.w >> 1), U(y) - (s.h >> 1));

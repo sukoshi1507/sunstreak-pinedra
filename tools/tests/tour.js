@@ -29,13 +29,13 @@
       Pl.x=path[leg+1]%2?-3:3;G.t=60;G.banner=0;G.flash=0;
       step();if(leg<3)shot('fork'+leg);
       Pl.pos=end-.05;Pl.v=70;step();
-      if(leg===1 || leg===3) {
+      if(leg>=1 && leg<=3) {
         check(G.state==='interlude','bonus');
         shot('offer'+leg);
         const t=G.time;
         if(n===0){
           tap('ok');check(G.state==='flight','fly');
-          if(leg===1){
+          if(leg===1 || leg===2){
             tap('pause');G.menu=2;tap('ok');
             check(Math.abs(G.time-t-TIME[3*path[leg+1]])<.01,'pass');
           }else{

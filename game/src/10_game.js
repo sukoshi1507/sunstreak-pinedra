@@ -91,6 +91,7 @@ function updTraffic(dt) {
     const rel = c.z - Pl.pos - CARZ; if (rel < -30 || rel > 560 || c.z > (TOTAL + 5) * SEG && rel < -10) { tr.splice(i, 1); continue; }
     if (!c.passed && rel < -1 && !G.demo && !Pl.crash) { c.passed = 1; G.passed++; G.stats.pass++; const gap = Math.abs(c.x - Pl.x) - c.w - 1; if (gap < .55 && Pl.v > 45) { G.combo = G.nearT > 0 ? Math.min(9, G.combo + 1) : 1; G.nearT = 4; const b = 1000 * G.combo; G.score += b; G.stats.near++; msg(`${['CLOSE!', 'NICE!', 'SLICK!', 'WILD!', 'INSANE!'][Math.min(4, G.combo - 1)]} +${b}`, { slot: 2, d: 1, small: 1 }); audio.sfx('near', G.combo); if (G.combo === 3) audio.voice('nice'); } else G.score += 200; }
     if (!Pl.crash && !Pl.spin && rel < 2.9 && rel > -2.8 && Math.abs(c.x - Pl.x) < c.w + .86 && Pl.h < .9) { // contact
+      if(G.tour?.turbo){turboCancel();slideCancel();}
       if (rel > .4) { const dv = Pl.v - c.v; if (dv > 0) { Pl.v = Math.max(10, c.v * .72); c.v = Math.min(66, c.v + dv * .3); Pl.x += Math.sign(Pl.x - c.x || 1) * .4; c.hit = .4; c.tx = Math.sign(c.x - Pl.x || 1) * 2.2; G.shake = .4; G.combo = 0; audio.sfx('bump'); sparks(160 + (Pl.x - V.camX) * 42, 172, 14); if (dv > 34) { Pl.spin = 1; audio.sfx('skid'); } } } else { Pl.x += Math.sign(Pl.x - c.x || 1) * .12; Pl.v *= .997; c.hit = .35; c.tx = Math.sign(c.x - Pl.x || 1) * 2.4; c.v = Math.max(18, c.v - 12 * dt); if (G.frame % 5 === 0) { sparks(160 + (Pl.x - V.camX + Math.sign(c.x - Pl.x)) * 42, 176, 4); audio.sfx('scrape'); } }
     }
   }
@@ -120,11 +121,13 @@ function updCar(dt, ctl) {
   const g = [0, .2, .4, .6, .8, 1.02]; let gear = p.gear; while (gear < 5 && vk > g[gear]) gear++; while (gear > 1 && vk < g[gear - 1] - .05) gear--; if (gear !== p.gear) { if (gear > p.gear) { if (!G.demo) audio.sfx('shift'); p.shift = .12; } p.gear = gear; } p.shift = Math.max(0, (p.shift || 0) - dt);
   const rt = (vk - g[p.gear - 1]) / (g[p.gear] - g[p.gear - 1]); p.rpm = lerp(p.rpm, clamp(.32 + rt * .66, 0, 1) * (p.gas ? 1 : .86) + (p.v < 2 && p.gas ? .3 : 0), .18);
   const off = Math.abs(p.x) > half + .7; p.off = off && p.h <= 0;
-  if (p.gas && !p.shift) p.v += (15 * (1 - Math.pow(vk, 1.25)) + .7 - p.slope * 7) * dt; else if (!p.gas) p.v -= 7.5 * dt; if (p.brake) p.v -= 40 * dt;
-  if (p.off && p.v > 26) p.v -= (30 + (p.v - 26) * .7) * dt; p.v = clamp(p.v, 0, VMAX);
+  if (p.gas && !p.shift) p.v += (15 * (1 - Math.pow(vk, 1.25)) + .7 - p.slope * 7) * dt; else if (!p.gas) p.v -= 7.5 * dt; if (p.brake) p.v -= (G.tour?.slide?.charge ? 19 : 40) * dt;
+  if (p.off && p.v > 26) p.v -= (30 + (p.v - 26) * .7) * dt;
+  p.v = G.tour?.turbo && G.state === 'race' ? turboVelocity(p, dt) : clamp(p.v, 0, VMAX);
+  if(G.tour?.slide && G.state==="race")slideDrive(p,ctl);
   const want = (ctl.r ? 1 : 0) - (ctl.l ? 1 : 0) + (ctl.ax || 0); p.st += clamp(clamp(want, -1, 1) - p.st, -7.5 * dt, 7.5 * dt); if (!want && Math.abs(p.st) < .05) p.st = 0;
-  const f = push(p.v, seg), grip = clamp(p.v / 22, 0, 1); p.x += (p.st * STEER * grip * (p.h > 0 ? .5 : 1) - f) * dt;
-  const w = T.tun[seg] ? { off: TW } : p.x < 0 ? T.wL[seg] : T.wR[seg], lim = w ? half + w.off - 1.05 : half + 11; if (Math.abs(p.x) > lim) { const s = Math.sign(p.x); p.x = s * lim; if (w && p.v > 20) { p.v -= 26 * dt; if (G.frame % 4 === 0) { sparks(160 + s * 42, 180, 5); audio.sfx('scrape'); } G.shake = Math.max(G.shake, .12); } }
+  const f = push(p.v, seg), grip = clamp(p.v / 22, 0, 1); p.x += ((G.tour?.slide?.charge ? .78*p.st+.38*G.tour.slide.dir : p.st) * STEER * grip * (p.h > 0 ? .5 : 1) - f) * dt;
+  const w = T.tun[seg] ? { off: TW } : p.x < 0 ? T.wL[seg] : T.wR[seg], lim = w ? half + w.off - 1.05 : half + 11; if (Math.abs(p.x) > lim) { const s = Math.sign(p.x); p.x = s * lim; if (w && p.v > 20) { if(G.tour?.turbo){turboCancel();slideCancel();} p.v -= 26 * dt; if (G.frame % 4 === 0) { sparks(160 + s * 42, 180, 5); audio.sfx('scrape'); } G.shake = Math.max(G.shake, .12); } }
   p.skid = p.h <= 0 && p.v > 40 && Math.abs(f) > 4.4 && Math.abs(p.st) > .6 ? 1 : p.brake && p.v > 25 ? .7 : 0; if (p.skid && G.frame % 3 === 0) { smoke(118 + (p.x - V.camX) * 42, 194, 0xffd8d8e0, -f * 6); smoke(202 + (p.x - V.camX) * 42, 194, 0xffd8d8e0, -f * 6); } if (p.skid === 1) p.v -= 2.2 * dt;
   if (p.off && p.v > 8 && G.frame % 2 === 0) { const D = S.secs[T.sec[seg] % 3], m = V.pal && V.pal.m[(p.x < 0 ? D.L : D.R)[0][1]]; smoke(118 + fxr.range(0, 84), 194, m ? m[0][6 * MS >> 3] : 0xffa0c0d0, 0); }
   // height: the car leaves the ground when the road drops away faster than gravity
@@ -132,7 +135,7 @@ function updCar(dt, ctl) {
   const z0 = p.pos + CARZ; p.pos += p.v * dt; V.head += T.curve[seg] * p.v * dt * .34; p.ph += p.v * dt * 1.4;
   // roadside collisions and gates
   for (let s = segAt(z0) + 1; s <= segAt(p.pos + CARZ); s++) {
-    if (s === START) audio.sfx('go2'); if (!p.crash) for (const q of T.props[s] || []) { if (q.gone || !q.s.solid || q.s.o.fly) continue; if (Math.abs(q.x - p.x) < q.s.r + .85 && p.h < 1.2) { if (q.s.o.soft) { q.gone = 1; q.s.build(); const c = Array.from(q.s.pint.slice(1, 9)); burst(160 + (q.x - V.camX) * 42, 165, c, 34); p.v *= .86; G.shake = .25; audio.sfx('smash'); if (!G.demo) { G.score += 500; G.stats.smash++; } } else if (p.v > 30) { crash(); break; } else { p.v = Math.min(p.v, 5); p.x -= Math.sign(q.x) * .4; } } }
+    if (s === START) audio.sfx('go2'); if (!p.crash) for (const q of T.props[s] || []) { if (q.gone || !q.s.solid || q.s.o.fly) continue; if (Math.abs(q.x - p.x) < q.s.r + .85 && p.h < 1.2) { if(G.tour)slideCancel(); if (q.s.o.soft) { q.gone = 1; q.s.build(); const c = Array.from(q.s.pint.slice(1, 9)); burst(160 + (q.x - V.camX) * 42, 165, c, 34); p.v *= .86; G.shake = .25; audio.sfx('smash'); if (!G.demo) { G.score += 500; G.stats.smash++; } } else if (p.v > 30) { crash(); break; } else { p.v = Math.min(p.v, 5); p.x -= Math.sign(q.x) * .4; } } }
     if (s > START && (s - START) % SEC_LEN === 0) gateHit((s - START) / SEC_LEN);
   }
   if (!G.demo && G.state === 'race') { G.score += Math.round(p.v * .5); G.stats.top = Math.max(G.stats.top, p.v * KMH); }

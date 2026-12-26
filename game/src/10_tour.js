@@ -34,6 +34,8 @@ function tourBeginLeg() {
   t.entry={score:G.score,stats:{...G.stats},wins:t.wins};
   t.side=0; t.sign=false;
   racerStart();
+  turboReset();slideStart();
+  climateStart();
 }
 function tourRetry() {
   const t=G.tour, start=t.entry;
@@ -69,6 +71,8 @@ function tourFinish() {
 function tourStep() {
   const t=G.tour;
   racerTick();
+  turboStep();shortcut();
+  climateStep();
   // Check position even during a tumble, which can cross a checkpoint without gateHit.
   const gate=secStart(G.section+1)*SEG;
   if(G.section%3!==2) {
@@ -94,12 +98,14 @@ function tourStep() {
   // Les vols après les étapes 2 et 4 peuvent être passés sans perdre de temps.
   t.before=G.time;
   audio.sfx('check');
-  if(t.leg===1 || t.leg===3) tourBonus(t.leg===1?0:1);
+  if(t.leg>=1 && t.leg<=3) tourBonus([0,0,2,1][t.leg]);
   else tourResume();
 }
 function tourHud() {
   const t=G.tour;
   if(G.state!=='race') return;
+  turboHud();slideHud();
+  climateHud();
   if(!t.sign) {racerHud();return;}
   const meters=Math.max(0,Math.ceil(secStart(G.section+1)*SEG-Pl.pos-CARZ));
   const pair=tourForks[t.leg];
@@ -146,14 +152,15 @@ function tourDraw(done) {
     tourLine(tourNames[i],x,y+(i===0||i===7||i%2?-13:8),on?YEL:WHITE);
   }
   if(done) {
-    tourLine('SCORE  '+G.score,160,125,YEL);
-    tourLine('DUELS WON  '+t.wins+'/5     FLIGHT  +'+t.bonusTime+' S',160,140);
-    tourLine(t.best?'PREVIOUS BEST  '+t.best:'FIRST CLEAR',160,154,CYAN);
+    tourLine('DRIFTS '+(G.stats.drifts||0)+'     SECRET PASSES '+(G.stats.cuts||0),160,119,CYAN);
+    tourLine('SCORE  '+G.score+'    TURBOS  '+(G.stats.turbos||0),160,131,YEL);
+    tourLine('DUELS WON  '+t.wins+'/5     BONUS  +'+t.bonusTime+' S',160,143);
+    tourLine(t.best?'PREVIOUS BEST  '+t.best:'FIRST CLEAR',160,155,CYAN);
     tourLine('CONFIRM TO RETURN',160,174);
   } else {
     tourLine('PICK A LANE AT EACH FORK',160,124);
     tourLine('LEFT  +5 SEC     RIGHT  +50000 PTS',160,137,CYAN);
-    tourLine(tourBest(route)?'BEST  '+tourBest(route):'5 DUELS   /   2 BONUS FLIGHTS',160,152,YEL);
+    tourLine(tourBest(route)?'BEST  '+tourBest(route):'5 DUELS   /   3 BONUS STAGES',160,152,YEL);
     tourLine('ENTER  START       ESC  BACK',160,174,WHITE);
   }
   G.routeImage={route,done,pixels:fb.slice()};

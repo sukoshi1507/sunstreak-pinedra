@@ -1986,6 +1986,168 @@ function challengeResult() {
   line(G.arcade === b.mode ? 'ENTER  REPLAY     ESC  MENU' : 'ENTER  PLAY     ESC  MENU', 160, WHITE);
 }
 
+// ===== 10_climate.js
+// Grand Tour seulement. Deux fronts par monde, à des distances fixes pour
+// retrouver les mêmes conditions à chaque tentative, quel que soit le framerate.
+// Nom par temps calme, brume, tempête, teintes du ciel et de l’horizon,
+// densité minimale et maximale, position des deux fronts sur le parcours.
+const tourClimates = [
+  ['CLEAR', 'SEA MIST', 'SQUALL', '#303568', '#b8e4f8', 0, .85, .20, .66],
+  ['DRY', 'HAZE', 'SANDSTORM', '#983c28', '#ffbc68', .06, 1, .26, .73],
+  ['BREEZE', 'MIST', 'BLOSSOMS', '#6c5088', '#ffc8e8', .12, 1, .16, .69],
+  ['THAW', 'ICE FOG', 'BLIZZARD', '#283868', '#d8fcff', .08, 1, .23, .79],
+  ['CLEAR', 'SMOG', 'DOWNPOUR', '#281850', '#a8a0f8', 0, 1, .18, .63],
+  ['HEAT', 'SMOKE', 'ASH STORM', '#481830', '#ff7838', .08, 1, .28, .76],
+  ['CALM', 'PLANKTON', 'CURRENT', '#082058', '#38e8c8', .14, .94, .19, .71],
+  ['DRIFT', 'NEBULA', 'ION STORM', '#581060', '#e080ff', .14, 1, .25, .65]
+];
+
+function climateStart() {
+  if (!G.tour) return;
+  const stage = G.stage, profile = tourClimates[stage];
+  G.tour.climate = {
+    stage, kind: stage === 0 ? 'rain' : STAGES[stage].fx,
+    sky: ink(profile[3]), mist: ink(profile[4]), rng: RNG(1309 + stage),
+    start: secStart(stage * 3) * SEG
+  };
+  climateStep();
+}
+
+function climateStep() {
+  const c = G.tour?.climate;
+  if (!c) return;
+  const profile = tourClimates[c.stage];
+  const p = clamp((Pl.pos + CARZ - c.start) / (3 * SEC_LEN * SEG), 0, 1);
+  // Horloge solaire liée à la position et indépendante du temps de course.
+  const ramp = (a, b) => smooth(clamp((p - a) / (b - a), 0, 1));
+  c.light = p < .25 ? 'DAY' : p < .46 ? 'DUSK' : p < .77 ? 'NIGHT' : 'DAWN';
+  c.dusk = ramp(.18, .34) * (1 - ramp(.34, .50));
+  c.darkness = ramp(.36, .51) * (1 - ramp(.72, .87));
+  c.dawn = ramp(.74, .88) * (1 - ramp(.89, 1));
+  c.night = c.darkness > .15;
+  // Les nappes de brume précèdent les grosses averses. Le ciel s’éclaircit
+  // avant la bifurcation. Les calculs ne changent ni la voiture ni le trafic.
+  const d = Math.min(Math.abs(p - profile[7]) / .15, Math.abs(p - profile[8]) / .16);
+  c.storm = smooth(clamp((.69 - d) / .56, 0, 1));
+  c.fog = smooth(clamp((1 - d) / .52, 0, 1));
+  c.density = lerp(profile[5], profile[6], c.storm);
+  c.label = profile[c.storm > .35 ? 2 : c.fog > .15 ? 1 : 0];
+}
+
+// Étoiles fixes dans le repère du ciel. Leur générateur est indépendant de la
+// météo, du trafic et de la simulation. Les trois teintes suivent la hauteur.
+const tourStars = (() => {
+  const rand = RNG(4093);
+  return Array.from({length: 66}, () => [rand(), rand(), rand()]);
+})();
+
+// Le disque dessiné par le décor garde sa position et devient une lune.
+// Si le monde n’a pas de soleil, la lune se lève seule au-dessus de la route.
+// La surface transparente est commune au blitter du navigateur et à Pinedra.
+function tourMoon(c, hor) {
+  const keys = STAGES[c.stage].keys;
+  const f = Math.round(V.prog * 144) / 144 * keys.length;
+  const i = Math.min(keys.length - 1, Math.floor(f));
+  const a = keys[i].sun, b = keys[Math.min(i + 1, keys.length - 1)].sun;
+  const r = a && b ? lerp(a[3], b[3], smooth(clamp((f-i-.62)/.38,0,1))) : 0;
+  const original = r > 2 && V.sunX > -U(r) && V.sunX < W + U(r) && V.sunY > -U(r);
+  const x = original ? Math.round(V.sunX) : UX(220);
+  const y = original ? Math.round(V.sunY) : Math.round(hor * .55);
+  const radius = U(original ? Math.round(r) : 11);
+  const level = Math.round(c.darkness * 8);
+  if (!level || y - radius >= hor) return;
+  let m = c.moon;
+  if (!m || m.level !== level || m.radius !== radius) {
+    const w = 2 * radius + 1, pixels = new Uint32Array(w * w);
+    for (let dy = -radius; dy <= radius; dy++) {
+      const dx = Math.floor(Math.sqrt(radius * radius - dy * dy));
+      for (let u = -dx; u <= dx; u++) {
+        if (bay(u,dy) >= level * 8) continue;
+        const vx = u / radius, vy = dy / radius;
+        const crater = (vx-.28)**2 + (vy+.24)**2 < .05 ||
+          (vx+.12)**2 + (vy-.42)**2 < .032 || (vx+.52)**2 + (vy+.12)**2 < .016;
+        pixels[(dy+radius)*w + u+radius] = crater ? 0xffc89888 :
+          vx + vy > .84 ? 0xffd8b8a0 : vy < -.62 ? WHITE : 0xffffe8d8;
+      }
+    }
+    m = c.moon = {w, h:w, p:pixels, buf:pixels.buffer, radius, level};
+  }
+  m.h = Math.min(m.w, hor - y + radius);
+  blit(m, x-radius, y-radius);
+}
+
+// Rendu après le panorama mais avant le sol, les décors, les véhicules et la
+// météo. La trame conserve les silhouettes propres à chaque monde.
+function climateSky() {
+  const c = G.tour?.climate;
+  if (!c || G.state !== 'race' || V.tunnel) return;
+  const hor = Math.round(V.hor);
+  const {dusk, darkness, dawn} = c;
+  const day = Math.max(0, 1 - darkness - dusk - dawn);
+  const warmMix = Math.round(dawn / Math.max(.001,dawn+dusk) * 256);
+  const hue = bottom => {
+    const sun = mixc(0xff9238b8, 0xff70bcff, bottom);
+    const rise = mixc(0xfff89070, 0xff90e8ff, bottom);
+    const warm = mixc(sun, rise, warmMix);
+    return mixc(warm, mixc(0xff280810,0xff784840,bottom), Math.round(darkness * 256));
+  };
+  const zenith = mixc(hue(0),0xfff07828,Math.round(256*day));
+  const horizon = mixc(hue(256),0xfff8f8d8,Math.round(256*day));
+  const strength = Math.round(32*dusk + 44*darkness + 38*dawn);
+  for (let k=0; k<10; k++) {
+    const y = Math.floor(k*hor/10), h = Math.floor((k+1)*hor/10)-y;
+    const weight = Math.round(256*k/9);
+    const level = Math.round(strength * (1 - .34*k/9) + 10*day);
+    const sky = mixc(zenith,horizon,weight);
+    shade(0,y,W,h,sky,level);
+  }
+  if (!c.night) return;
+  const shift = Math.round(V.head * .1 * K);
+  for (let j=0;j<tourStars.length;j++) {
+    const star=tourStars[j], u=star[0], v=star[1], threshold=star[2];
+    if (threshold > c.darkness * (1 - .5*c.storm)) continue;
+    const x = ((Math.floor(u*W)-shift)%W+W)%W, y = Math.floor(v*hor*.8);
+    const color = threshold < .2 ? WHITE : 0xffffd8c8;
+    rect(x,y,U(1),U(1),color);
+    if (threshold < .08) {
+      rect(x-U(1),y,U(3),1,color);
+      rect(x,y-U(1),1,U(3),color);
+    }
+  }
+  tourMoon(c, hor);
+}
+
+function climateOverlay() {
+  const c = G.tour?.climate;
+  if (!c || !c.fog || G.state !== 'race' || V.tunnel || G.tour.sign) return;
+  // Trames fixes à l’écran, limitées au ciel et à l’horizon. Les couleurs
+  // restent stables, même au pic de la tempête. Aucune boucle de pixels en JS.
+  const y = Math.round(V.hor), top = Math.max(0, y - U(40));
+  const dark = Math.round(c.storm * 15), veil = Math.round(c.fog * 10);
+  if (dark) shade(0, 0, W, top, c.sky, dark);
+  for (let j = 0; j < 5; j++) {
+    const a = top + U(j * 8), b = top + U((j + 1) * 8);
+    const k = j * .25;
+    const strength = Math.round(lerp(dark, veil, k));
+    if (strength) shade(0, a, W, b - a, mixc(c.sky, c.mist, k * 256), strength);
+  }
+  if (veil > 1) shade(0, y, W, U(5), c.mist, veil >> 1);
+}
+
+function climateHud() {
+  const c = G.tour?.climate;
+  if (!c || G.state !== 'race' || V.tunnel || G.tour.sign) return;
+  // À droite des grands chiffres du chrono, à l’opposé des informations du duel.
+  const x = AX(72,'l'), y = U(26), color = c.storm > .35 ? PINK : c.fog > .15 ? CYAN : YEL;
+  const bars = Math.round(c.fog + c.storm * 2);
+  rect(x, y - U(1), U(11), U(9), INKB);
+  for (let j = 0; j < 3; j++) {
+    const h = U(2 + j * 2);
+    rect(x + U(1 + 3*j), y + U(7) - h, U(2), h, j < bars ? color : 0xff805858);
+  }
+  text(c.label, 86, 26, color, { ...OL, a:'l' });
+}
+
 // ===== 10_game.js
 // ---------------------------------------------------------------- game rules
 const VMAX = 80, KMH = 293 / VMAX, DT = 1 / 60;
@@ -2080,6 +2242,7 @@ function updTraffic(dt) {
     const rel = c.z - Pl.pos - CARZ; if (rel < -30 || rel > 560 || c.z > (TOTAL + 5) * SEG && rel < -10) { tr.splice(i, 1); continue; }
     if (!c.passed && rel < -1 && !G.demo && !Pl.crash) { c.passed = 1; G.passed++; G.stats.pass++; const gap = Math.abs(c.x - Pl.x) - c.w - 1; if (gap < .55 && Pl.v > 45) { G.combo = G.nearT > 0 ? Math.min(9, G.combo + 1) : 1; G.nearT = 4; const b = 1000 * G.combo; G.score += b; G.stats.near++; msg(`${['CLOSE!', 'NICE!', 'SLICK!', 'WILD!', 'INSANE!'][Math.min(4, G.combo - 1)]} +${b}`, { slot: 2, d: 1, small: 1 }); audio.sfx('near', G.combo); if (G.combo === 3) audio.voice('nice'); } else G.score += 200; }
     if (!Pl.crash && !Pl.spin && rel < 2.9 && rel > -2.8 && Math.abs(c.x - Pl.x) < c.w + .86 && Pl.h < .9) { // contact
+      if(G.tour?.turbo){turboCancel();slideCancel();}
       if (rel > .4) { const dv = Pl.v - c.v; if (dv > 0) { Pl.v = Math.max(10, c.v * .72); c.v = Math.min(66, c.v + dv * .3); Pl.x += Math.sign(Pl.x - c.x || 1) * .4; c.hit = .4; c.tx = Math.sign(c.x - Pl.x || 1) * 2.2; G.shake = .4; G.combo = 0; audio.sfx('bump'); sparks(160 + (Pl.x - V.camX) * 42, 172, 14); if (dv > 34) { Pl.spin = 1; audio.sfx('skid'); } } } else { Pl.x += Math.sign(Pl.x - c.x || 1) * .12; Pl.v *= .997; c.hit = .35; c.tx = Math.sign(c.x - Pl.x || 1) * 2.4; c.v = Math.max(18, c.v - 12 * dt); if (G.frame % 5 === 0) { sparks(160 + (Pl.x - V.camX + Math.sign(c.x - Pl.x)) * 42, 176, 4); audio.sfx('scrape'); } }
     }
   }
@@ -2109,11 +2272,13 @@ function updCar(dt, ctl) {
   const g = [0, .2, .4, .6, .8, 1.02]; let gear = p.gear; while (gear < 5 && vk > g[gear]) gear++; while (gear > 1 && vk < g[gear - 1] - .05) gear--; if (gear !== p.gear) { if (gear > p.gear) { if (!G.demo) audio.sfx('shift'); p.shift = .12; } p.gear = gear; } p.shift = Math.max(0, (p.shift || 0) - dt);
   const rt = (vk - g[p.gear - 1]) / (g[p.gear] - g[p.gear - 1]); p.rpm = lerp(p.rpm, clamp(.32 + rt * .66, 0, 1) * (p.gas ? 1 : .86) + (p.v < 2 && p.gas ? .3 : 0), .18);
   const off = Math.abs(p.x) > half + .7; p.off = off && p.h <= 0;
-  if (p.gas && !p.shift) p.v += (15 * (1 - Math.pow(vk, 1.25)) + .7 - p.slope * 7) * dt; else if (!p.gas) p.v -= 7.5 * dt; if (p.brake) p.v -= 40 * dt;
-  if (p.off && p.v > 26) p.v -= (30 + (p.v - 26) * .7) * dt; p.v = clamp(p.v, 0, VMAX);
+  if (p.gas && !p.shift) p.v += (15 * (1 - Math.pow(vk, 1.25)) + .7 - p.slope * 7) * dt; else if (!p.gas) p.v -= 7.5 * dt; if (p.brake) p.v -= (G.tour?.slide?.charge ? 19 : 40) * dt;
+  if (p.off && p.v > 26) p.v -= (30 + (p.v - 26) * .7) * dt;
+  p.v = G.tour?.turbo && G.state === 'race' ? turboVelocity(p, dt) : clamp(p.v, 0, VMAX);
+  if(G.tour?.slide && G.state==="race")slideDrive(p,ctl);
   const want = (ctl.r ? 1 : 0) - (ctl.l ? 1 : 0) + (ctl.ax || 0); p.st += clamp(clamp(want, -1, 1) - p.st, -7.5 * dt, 7.5 * dt); if (!want && Math.abs(p.st) < .05) p.st = 0;
-  const f = push(p.v, seg), grip = clamp(p.v / 22, 0, 1); p.x += (p.st * STEER * grip * (p.h > 0 ? .5 : 1) - f) * dt;
-  const w = T.tun[seg] ? { off: TW } : p.x < 0 ? T.wL[seg] : T.wR[seg], lim = w ? half + w.off - 1.05 : half + 11; if (Math.abs(p.x) > lim) { const s = Math.sign(p.x); p.x = s * lim; if (w && p.v > 20) { p.v -= 26 * dt; if (G.frame % 4 === 0) { sparks(160 + s * 42, 180, 5); audio.sfx('scrape'); } G.shake = Math.max(G.shake, .12); } }
+  const f = push(p.v, seg), grip = clamp(p.v / 22, 0, 1); p.x += ((G.tour?.slide?.charge ? .78*p.st+.38*G.tour.slide.dir : p.st) * STEER * grip * (p.h > 0 ? .5 : 1) - f) * dt;
+  const w = T.tun[seg] ? { off: TW } : p.x < 0 ? T.wL[seg] : T.wR[seg], lim = w ? half + w.off - 1.05 : half + 11; if (Math.abs(p.x) > lim) { const s = Math.sign(p.x); p.x = s * lim; if (w && p.v > 20) { if(G.tour?.turbo){turboCancel();slideCancel();} p.v -= 26 * dt; if (G.frame % 4 === 0) { sparks(160 + s * 42, 180, 5); audio.sfx('scrape'); } G.shake = Math.max(G.shake, .12); } }
   p.skid = p.h <= 0 && p.v > 40 && Math.abs(f) > 4.4 && Math.abs(p.st) > .6 ? 1 : p.brake && p.v > 25 ? .7 : 0; if (p.skid && G.frame % 3 === 0) { smoke(118 + (p.x - V.camX) * 42, 194, 0xffd8d8e0, -f * 6); smoke(202 + (p.x - V.camX) * 42, 194, 0xffd8d8e0, -f * 6); } if (p.skid === 1) p.v -= 2.2 * dt;
   if (p.off && p.v > 8 && G.frame % 2 === 0) { const D = S.secs[T.sec[seg] % 3], m = V.pal && V.pal.m[(p.x < 0 ? D.L : D.R)[0][1]]; smoke(118 + fxr.range(0, 84), 194, m ? m[0][6 * MS >> 3] : 0xffa0c0d0, 0); }
   // height: the car leaves the ground when the road drops away faster than gravity
@@ -2121,7 +2286,7 @@ function updCar(dt, ctl) {
   const z0 = p.pos + CARZ; p.pos += p.v * dt; V.head += T.curve[seg] * p.v * dt * .34; p.ph += p.v * dt * 1.4;
   // roadside collisions and gates
   for (let s = segAt(z0) + 1; s <= segAt(p.pos + CARZ); s++) {
-    if (s === START) audio.sfx('go2'); if (!p.crash) for (const q of T.props[s] || []) { if (q.gone || !q.s.solid || q.s.o.fly) continue; if (Math.abs(q.x - p.x) < q.s.r + .85 && p.h < 1.2) { if (q.s.o.soft) { q.gone = 1; q.s.build(); const c = Array.from(q.s.pint.slice(1, 9)); burst(160 + (q.x - V.camX) * 42, 165, c, 34); p.v *= .86; G.shake = .25; audio.sfx('smash'); if (!G.demo) { G.score += 500; G.stats.smash++; } } else if (p.v > 30) { crash(); break; } else { p.v = Math.min(p.v, 5); p.x -= Math.sign(q.x) * .4; } } }
+    if (s === START) audio.sfx('go2'); if (!p.crash) for (const q of T.props[s] || []) { if (q.gone || !q.s.solid || q.s.o.fly) continue; if (Math.abs(q.x - p.x) < q.s.r + .85 && p.h < 1.2) { if(G.tour)slideCancel(); if (q.s.o.soft) { q.gone = 1; q.s.build(); const c = Array.from(q.s.pint.slice(1, 9)); burst(160 + (q.x - V.camX) * 42, 165, c, 34); p.v *= .86; G.shake = .25; audio.sfx('smash'); if (!G.demo) { G.score += 500; G.stats.smash++; } } else if (p.v > 30) { crash(); break; } else { p.v = Math.min(p.v, 5); p.x -= Math.sign(q.x) * .4; } } }
     if (s > START && (s - START) % SEC_LEN === 0) gateHit((s - START) / SEC_LEN);
   }
   if (!G.demo && G.state === 'race') { G.score += Math.round(p.v * .5); G.stats.top = Math.max(G.stats.top, p.v * KMH); }
@@ -2279,12 +2444,317 @@ function drawGhost(X, Y, scale, fog, fogC, it, z) {
   }
 }
 
+// ===== 10_hydro.js
+// Hydro Rush. Boat and course share a 320-unit coordinate system in both modes.
+// Distances down the course are measured in ticks; the boat crosses at row 157.
+function hydroCreate() {
+  const lanes = [160, 88, 212, 255, 120, 62, 184, 246, 105, 166, 68, 210];
+  const gates = [], hazards = [];
+  for (let j = 0; j < lanes.length; j++) {
+    const at = 180 + j * 142, x = lanes[j];
+    gates.push({ at, x, r: 36 - 3 * (j >> 2), passed: false });
+    if (!j) continue;
+    // The safe water always leads to the next pair of flags. Each obstacle
+    // stays in its own lane, with a second buoy on the harder switchbacks.
+    hazards.push({ at: at - 73, x: lanes[j-1], island: j % 3 === 2 });
+    if (j >= 5) hazards.push({ at: at - 57, x: x < 160 ? 260 : 54, island: false });
+  }
+  return { frame: 0, score: 0, gates: 0, lives: 3, hits: 0, course: gates, hazards,
+    x: 160, vx: 0, wake: new Float32Array(32).fill(160), shield: 0, next: 0, note: '', flash: 0 };
+}
+
+function hydroTick(b, ctl) {
+  if (!b.lives || b.frame >= 1800) return true;
+  const t = ++b.frame;
+  const stick = clamp(ctl.ax || (+!!ctl.r - +!!ctl.l), -1, 1);
+  b.vx += (stick * 2.55 - b.vx) * (stick ? .20 : .32);
+  b.x = clamp(b.x + b.vx, 27, 293);
+  b.wake[t & 31] = b.x;
+  if (b.shield) b.shield--;
+  if (b.flash) b.flash--;
+  for (const q of b.hazards) {
+    if (b.shield || q.hit) continue;
+    const dx = (b.x - q.x) / (q.island ? 25 : 11), dy = (t - q.at) / (q.island ? 19 : 14);
+    if (dx * dx + dy * dy < 1) {
+      q.hit = true;
+      b.lives--; b.hits++; b.shield = 72;
+      b.note = 'OUCH!'; b.flash = 36;
+      audio.sfx('bump');
+    }
+  }
+  const g = b.course[b.next];
+  if (g && t === g.at) {
+    b.next++;
+    b.flash = 48;
+    g.passed = Math.abs(b.x - g.x) <= g.r;
+    if (g.passed) {
+      b.gates++;
+      b.score += 1000;
+      b.note = b.gates & 1 ? '+1000' : '+1000  +1 S';
+      audio.sfx(b.gates & 1 ? 'near' : 'coin');
+    } else {
+      b.note = 'MISSED';
+      audio.sfx('clack');
+    }
+  }
+  return !b.lives || t >= 1800;
+}
+
+// A repeating strip of reef and deep water. All artwork is built once, then
+// copied with the same framebuffer and transparent blitter on PC and MiSTer.
+function hydroArt() {
+  const rng = RNG(4815), sea = ink('#0864ad'), surf = ink('#80fff0');
+  const reef = ['#087fbd','#089acc','#10b4cc','#20ccc0','#48e8bc','#98f8b8'].map(ink);
+  rect(0,0,W,H,sea);
+  for (let y = 0; y < 200; y += 2) {
+    for (let k = 0; k < reef.length; k++) {
+      const w = 62 - k * 10 + Math.sin(y * TAU / 100 + k * .36) * 8 + rng.int(-4,4);
+      const left = UX(Math.round(w)), right = UX(320 - Math.round(w + 5 * Math.cos(y * TAU / 50)));
+      rect(0,U(y),left,U(y+2)-U(y),reef[k]);
+      rect(right,U(y),W-right,U(y+2)-U(y),reef[k]);
+    }
+  }
+  for (let j = 0; j < 420; j++) {
+    const x = rng.int(0,W-1), y = rng.int(0,H-1), width = U(rng.int(2,13));
+    const c = x < UX(42) || x > UX(278) ? reef[rng.int(3,5)] : rng() < .5 ? reef[0] : ink('#105ca0');
+    rect(x,y,width,U(1),c);
+    if (j % 4 === 0) rect(x+U(2),y+U(1),width>>1,U(1),c);
+  }
+  const water = fb.slice();
+  const palette = { k: INKB, w: WHITE, y: YEL, c: surf, b: ink('#2581c8'), d: ink('#14427e'),
+    r: ink('#ff3038'), a: ink('#ad1538'), o: ink('#ff9530'), s: ink('#98acc8'), v: ink('#60444c'),
+    p: ink('#206044'), g: ink('#30b84c'), l: ink('#90e850'), h: ink('#ffffa0') };
+  const sheet = (w,h,paint) => {
+    const width = U(w), height = U(h), p = new Uint32Array(width * height);
+    const box = (x,y,a,b,c) => {
+      const l = U(x), r = U(x+a), end = U(y+b);
+      for (let i=U(y);i<end;i++) p.fill(c,i*width+l,i*width+r);
+    };
+    const pixels = (x,y,rows,lean=0) => {
+      for (let j=0;j<rows.length;j++) {
+        const row = rows[j], offset = x + Math.round((12-j)*lean*.32);
+        for (let i=0;i<row.length;i++) if (palette[row[i]]) box(offset+i,y+j,1,1,palette[row[i]]);
+      }
+    };
+    paint(box,pixels);
+    return {w:width,h:height,p,buf:p.buffer};
+  };
+  const boat = [-1,0,1].map(lean => sheet(25,27,(_,pixels) => pixels(4,0,[
+    '........k........',
+    '.......kwk.......',
+    '......kwwwk......',
+    '......kwyrk......',
+    '.....kwryrwk.....',
+    '.....kwryrwk.....',
+    '....kwrryrraw....',
+    '....kwrryrrawk...',
+    '...kwwrryrrawk...',
+    '...kwrwwwwwrawk..',
+    '...kwkccccckawk..',
+    '..kwkccbbbbdkawk.',
+    '..kwkcbbddddkawk.',
+    '..kwkkkkkkkkkawk.',
+    '..kwrkyyksskaawk.',
+    '..kwrkorwkakaawk.',
+    '..kwrkkkkkkkaawk.',
+    '..kwrrrrrrrraawk.',
+    '..kwwwwwwwwwwwsk.',
+    '..kwrrryyyrrrawk.',
+    '..kwooooooooorsk.',
+    '..ksssskkkkssssk.',
+    '...kkkkkssk kkkk.',
+    '......ksbbk......',
+    '......kdddk......',
+    '......kkkkk......'
+  ],lean)));
+  const buoy = sheet(15,17,(_,pixels) => pixels(0,0,[
+    '......kkk......',
+    '.....kwwwk.....',
+    '.....kwrok.....',
+    '....krrrrak....',
+    '....kwwwwwk....',
+    '...kwrrrrrak...',
+    '...krwrwrwak...',
+    '..kwrrwwwrrak..',
+    '..krrwrwrwrak..',
+    '.krrrrrrrrraak.',
+    '.kwwwwwwwwwwsk.',
+    'kwoorrrrrrraaak',
+    'krrrrraaaaaaaak',
+    '.kkkkkkkkkkkkk.',
+    '..cc..ddd..cc..',
+    '....ccccccc....'
+  ]));
+  const island = sheet(55,43,(box,pixels) => {
+    const oval = (rx,ry,c) => {
+      for (let j=-ry;j<=ry;j++) {
+        const a = Math.round(rx*Math.sqrt(1-j*j/(ry*ry)));
+        box(27-a,29+j,2*a+1,1,c);
+      }
+    };
+    oval(27,13,surf); oval(25,12,WHITE); oval(23,10,palette.o); oval(22,8,palette.h);
+    oval(17,5,palette.y);
+    for(let i=0;i<18;i++) box(rng.int(12,40),rng.int(27,34),2,1,palette.o);
+    for(let i=0;i<17;i++) {
+      const x=21+Math.round(i*i*.028);
+      box(x,14+i,4,1,palette.v); box(x+1,14+i,2,1,i%4?palette.o:palette.y);
+    }
+    pixels(5,1,[
+      '.........ppp............pppp.....',
+      '........pgggpp........ppggglpp...',
+      '...........plggp....ppglppppppp..',
+      '....pppppp..plggp..pglpp.........',
+      '..ppggllggpp.plggppglpp..ppppp...',
+      '.pggpppplgggp.pggpglppppggllggpp.',
+      'ppp.....ppglgppggggpggllpppppggp.',
+      '.....pppppgggggggggggppp.....pppp',
+      '....pggllggppgggggppggggpp.......',
+      '...pggppppppgyoyoypppplgggp......',
+      '..pgpp....pgpooovvpp..ppgggp.....',
+      '..pp.....pgppvvovv.p....pgpp.....',
+      '.........pgp...v........ppp......',
+      '.........pp......................'
+    ]);
+    pixels(34,21,['...pgp..p..','.ppglpgpgp.','pglggpglgp.','.ppppppppp.']);
+    box(5,37,8,1,WHITE); box(38,38,7,1,WHITE);
+  });
+  const flags = [-1,1].map(dir => sheet(21,23,box => {
+    box(9,0,3,20,INKB); box(10,1,1,18,WHITE);
+    for(let j=0;j<8;j++) {
+      const w=10-j;
+      box(dir>0?11:10-w,j+1,w,1,j===0||j===7?INKB:j===4?WHITE:YEL);
+    }
+    box(5,15,11,6,INKB); box(6,16,9,3,YEL); box(7,16,4,1,WHITE);
+    box(4,21,13,1,surf); box(8,22,6,1,WHITE);
+  }));
+  return {w:W,water,island,boat,buoy,flags,surf};
+}
+
+function hydroStamp(sprite,x,y) {
+  blit(sprite, UX(Math.round(x)) - (sprite.w >> 1), U(Math.round(y)) - (sprite.h >> 1));
+}
+
+function hydroSea(b,t) {
+  if (!b.art || b.art.w !== W) b.art = hydroArt();
+  const a = b.art, offset = U(Math.floor(t*.92)%200) * W;
+  fb.set(a.water.subarray(N-offset));
+  fb.set(a.water.subarray(0,N-offset),offset);
+  // Sunlit wavelets drift a little slower than the seabed.
+  for (let j=0;j<52;j++) {
+    const x = UX((j*97+21)%320), y = U((Math.floor(t*.75)+j*41)%200);
+    const bright = ((t+j*29)&63)<9;
+    rect(x,y,U(3+j%7),U(1),bright ? WHITE : j&1 ? 0xffe8c040 : 0xffd89818);
+    if (bright) rect(x+U(2),y-U(1),U(1),U(3),WHITE);
+  }
+  for(let j=0;j<3;j++) {
+    const y = (Math.floor(t*.92)+j*103)%309-51;
+    hydroStamp(a.island,j&1 ? 322 : -6,y);
+  }
+  return a;
+}
+
+function hydroDraw(b) {
+  const t=b.frame, a=hydroSea(b,t), x=Math.round(b.x);
+  // Foam left behind by the moving hull follows its path through the turn.
+  for(let j=0;j<28;j++) {
+    const y=164+j+Math.floor(j/3), cx=Math.round(b.wake[(t-j)&31]);
+    const d=7+(j>>1)+((t-j*3)&3);
+    const c=j<7 || ((t+j)&3)===0 ? WHITE : a.surf;
+    rect(UX(cx-d),U(y),U(4),U(2),c);
+    rect(UX(cx+d-3),U(y),U(4),U(2),c);
+    if ((t+j)%3) rect(UX(cx-2),U(y),U(5),U(1),a.surf);
+  }
+  for(const g of b.course) {
+    const y=157+Math.round((t-g.at)*.92);
+    if (y<10 || y>224) continue;
+    const color=g.passed ? CYAN : t>g.at ? PINK : YEL;
+    for(let i=-g.r;i<g.r;i+=8)
+      rect(UX(g.x+i),U(y),U(4),U(2),color);
+    hydroStamp(a.flags[0],g.x-g.r,y-7);
+    hydroStamp(a.flags[1],g.x+g.r,y-7);
+    if(y<122) {
+      // The inward chevrons point into the opening.
+      for(let j=-3;j<=3;j++) {
+        const d=g.r-10+Math.abs(j);
+        rect(UX(g.x-d),U(y-6+j),U(2),U(1),YEL);
+        rect(UX(g.x+d),U(y-6+j),U(2),U(1),YEL);
+      }
+    }
+  }
+  for(const q of b.hazards) {
+    const y=157+Math.round((t-q.at)*.92);
+    if (y<0 || y>235 || (q.hit && !q.island)) continue;
+    hydroStamp(q.island ? a.island : a.buoy,q.x,q.island ? y-8 : y+((t>>3)&1));
+  }
+  if(b.shield>48) {
+    const age=72-b.shield;
+    for(let i=0;i<16;i++) {
+      const px=x+Math.round(Math.cos(i*TAU/16)*(age+8));
+      const py=157+Math.round(Math.sin(i*TAU/16)*(age+8));
+      rect(UX(px),U(py),U(3),U(2),i&1?WHITE:YEL);
+    }
+  }
+  if (!b.shield || !(t&4)) hydroStamp(a.boat[b.vx<-.65?0:b.vx>.65?2:1],x,157);
+  if (b.flash) text(b.note,clamp(x,39,281),123+(b.flash>>3),b.note[0]==='+'?YEL:WHITE,{...OL,align:.5});
+  const seconds=Math.ceil((1800-t)/60);
+  rect(0,0,W,U(17),INKB);
+  text('GATES '+b.gates+'/12',6,4,YEL,{a:'l'});
+  text('+'+(b.gates>>1)+' S',101,4,CYAN,{align:.5});
+  text(seconds+' S',160,4,seconds<=5?PINK:WHITE,{align:.5});
+  text(pad(b.score,5),214,4,WHITE,{align:.5});
+  text('LIFE',267,4,CYAN,{align:1,a:'r'});
+  for(let i=0;i<3;i++) {
+    const c=i<b.lives?PINK:0xff604430, left=AX(275+i*13,'r');
+    rect(left,U(5),U(9),U(4),c);
+    rect(left+U(1),U(4),U(3),U(1),c); rect(left+U(5),U(4),U(3),U(1),c);
+    rect(left+U(2),U(9),U(5),U(2),c); rect(left+U(4),U(11),U(1),U(1),c);
+  }
+  const target=b.course[b.next];
+  if(target) rect(UX(target.x-5),U(15),U(11),U(2),YEL);
+  if(t<64) text('STEER BETWEEN THE FLAGS',160,78,YEL,{...OL,align:.5});
+}
+
+function hydroBrief(i) {
+  const b=i.flight, t=G.frame, a=hydroSea(b,t);
+  const line=(s,y,c=WHITE,x=160)=>text(s,x,y,c,{...OL,align:.5});
+  const bob=Math.round(2*Math.sin(t*.09));
+  for (const dir of [-1,1]) {
+    hydroStamp(a.island,160+dir*111,40);
+    hydroStamp(a.buoy,160+dir*68,35-bob);
+    hydroStamp(a.flags[dir<0?0:1],160+dir*31,34+bob);
+  }
+  hydroStamp(a.boat[1],160,36+bob);
+  rect(0,0,W,U(16),INKB);
+  line('GRAND TOUR   /   WATER BONUS',4,CYAN);
+  panel(32,56,256,134,INKB,54);
+  bigC(i.done ? (b.gates===12?'PERFECT RUN':b.lives?'DOCKED':'WIPEOUT') : 'HYDRO RUSH',
+    160,63,{h:18,t:3,sx:.82,shear:.16,...CHROME});
+  if(i.done) {
+    line('SCORE  +'+b.score+'    TIME  +'+i.seconds+' S',94,YEL);
+    line('GATES  '+b.gates+'/12    HITS  '+b.hits,109);
+    line('NEXT   /   '+STAGES[G.tour.next].name,130,CYAN);
+    line('ENTER  CONTINUE',159,YEL);
+  } else {
+    line('LEFT / RIGHT   THROUGH 12 GATES',90);
+    line('AVOID RED BUOYS AND ISLANDS',102);
+    line('1000 PTS EACH   /   2 GATES +1 S',115,YEL);
+    line('30 SEC   /   3 LIVES   /   MAX +6 S',127,CYAN);
+    for(let j=0;j<2;j++) {
+      const x=j?216:104, on=i.skip===!!j;
+      rect(UX(x-49),U(141),U(98),U(18),on?0xff753652:INKB);
+      line(j?'SKIP':'RACE',146,on?YEL:WHITE,x);
+      if(on) rect(UX(x-49),U(157),U(98),U(2),CYAN);
+    }
+    line('ENTER  SELECT      ESC  SKIP',171);
+  }
+}
+
 // ===== 10_interlude.js
 // Les vols du Grand Tour réutilisent les raids sans modifier les records Arcade.
 // G.interlude conserve le bilan jusqu’à la validation. Le décompte routier
 // reste gelé pendant le briefing, le vol et le retour de mission.
 function tourBonus(mode) {
-  G.interlude = { mode, skip: false, done: false, flight: bonusCreate(mode) };
+  G.interlude = { mode, skip: false, done: false, flight: mode===2?hydroCreate():bonusCreate(mode) };
   audio.engine(0);
   audio.fade(.55);
   setState('interlude');
@@ -2295,7 +2765,7 @@ function tourBonusFinish() {
   if (!i || i.done || !G.flight) return;
   const b = G.flight;
   i.done = true;
-  i.seconds = Math.min(10, Math.floor(b.score / 4000)) + (b.bossDown ? 2 : 0);
+  i.seconds = i.mode===2 ? Math.floor(b.gates/2) : Math.min(10, Math.floor(b.score / 4000)) + (b.bossDown ? 2 : 0);
   G.time += i.seconds;
   G.score += b.score;
   G.flight = null;
@@ -2324,7 +2794,7 @@ function interludeTick(p) {
   if (p.ok) {
     G.flight = i.flight;
     audio.fade(1);
-    audio.song(i.mode ? 4 : 7);
+    audio.song(i.mode===2 ? 0 : i.mode ? 4 : 7);
     audio.sfx('coin');
     setState('flight');
   }
@@ -2332,6 +2802,7 @@ function interludeTick(p) {
 
 function interludeDraw() {
   const i = G.interlude, b = i.flight;
+  if(i.mode===2)return hydroBrief(i);
   if (!b.art || b.art.w !== W) b.art = bonusArtwork(i.mode);
   const a = b.art, accent = i.mode ? CYAN : YEL;
   const stamp = (s,x,y) => blit(s, UX(x) - (s.w >> 1), U(y) - (s.h >> 1));
@@ -2485,6 +2956,69 @@ function racerHud() {
   }
 }
 
+// ===== 10_slide.js
+// Grand Tour. Les temps sont exprimés en pas de simulation à 60 Hz.
+function slideStart(){
+  G.tour.slide={charge:0,kick:0,lock:0,dir:0,grace:0,used:false,notice:0,
+    side:[-1,1,-1,1,1,-1,1,-1][G.stage],left:6200};
+}
+function slideCancel(){
+  const s=G.tour?.slide;
+  if(s){s.charge=s.grace=s.kick=s.dir=0;s.lock=30;}
+}
+function slideDrive(p,ctl){
+  const s=G.tour.slide;
+  if(s.lock)s.lock--;
+  if(p.off||p.spin||p.crash||p.h>.2){slideCancel();return;}
+  const dir=Math.sign((ctl.r?1:0)-(ctl.l?1:0)+(ctl.ax||0));
+  if(s.kick){
+    if(!p.gas||p.brake||G.tour.turbo.burn)slideCancel();
+    else {p.v=Math.min(86,p.v+25/60);s.kick--;}
+  }else if(!s.lock){
+    if(p.brake&&dir&&p.v>=40){
+      if(dir!==s.dir)s.charge=0;
+      s.dir=dir;s.grace=8;
+      if(++s.charge===12)audio.sfx('sel');
+    }else if(s.charge){
+      if(!p.brake&&p.gas&&s.charge>=12&&p.v>=36){
+        s.kick=48;s.lock=96;G.stats.drifts=(G.stats.drifts||0)+1;
+        s.charge=s.grace=0;audio.sfx('near',3);
+      }else if(--s.grace<=0||p.brake)slideCancel();
+    }
+  }
+}
+// Seul le passage de la balise valide le raccourci. Pas de prime sur les
+// véhicules sautés. La sortie se fait au milieu de la voie, sans obstacle proche.
+function shortcut(){
+  const s=G.tour.slide;
+  if(!s)return;
+  if(s.notice)s.notice--;
+  if(Pl.crash||Pl.spin)slideCancel();
+  const last=s.left;
+  s.left=secStart(3*G.stage)*SEG+6200-Pl.pos-CARZ;
+  if(s.used||s.left>0||last<=0)return;
+  s.used=true;
+  const half=STAGES[G.stage].half;
+  if(s.left < -3||Pl.off||Pl.crash||Pl.spin||Pl.x*s.side<half*.6||Math.abs(Pl.x)>half)return;
+  Pl.pos+=420;Pl.x=Pl.st=Pl.vy=Pl.h=Pl.vh=0;
+  G.traffic=G.traffic.filter(c=>c.z>Pl.pos+60);
+  G.actors.length=0;
+  while(G.evI<T.ev.length&&T.ev[G.evI].seg*SEG<Pl.pos+60)G.evI++;
+  turboCancel();slideCancel();G.flash=.18;G.shake=0;s.notice=90;
+  G.stats.cuts=(G.stats.cuts||0)+1;audio.sfx('coin');
+}
+function slideHud(){
+  const s=G.tour.slide;
+  if(!s)return;
+  if(s.kick||s.charge)tourLine(s.kick?'SLINGSHOT':s.charge>=12?'GAS!':'DRIFT',160,151,s.charge>=12?YEL:CYAN);
+  if(s.notice)tourLine('SECRET PASS   +420 M',160,48,YEL);
+  else if(!s.used&&s.left<=320&&s.left>0){
+    const x=s.side<0?57:263,lit=Pl.x*s.side>=STAGES[G.stage].half*.6;
+    rect(UX(x-41),U(49),U(82),U(13),INKB);
+    tourLine((s.side<0?'<< ':'')+'? '+Math.ceil(s.left)+' M'+(s.side>0?' >>':''),x,52,lit?YEL:CYAN);
+  }
+}
+
 // ===== 10_sprint.js
 // One standing-start sector per world. No traffic, campaign unlocks or time limit.
 const sprintTime = frames => (frames / 60).toFixed(2) + ' S';
@@ -2605,6 +3139,8 @@ function tourBeginLeg() {
   t.entry={score:G.score,stats:{...G.stats},wins:t.wins};
   t.side=0; t.sign=false;
   racerStart();
+  turboReset();slideStart();
+  climateStart();
 }
 function tourRetry() {
   const t=G.tour, start=t.entry;
@@ -2640,6 +3176,8 @@ function tourFinish() {
 function tourStep() {
   const t=G.tour;
   racerTick();
+  turboStep();shortcut();
+  climateStep();
   // Check position even during a tumble, which can cross a checkpoint without gateHit.
   const gate=secStart(G.section+1)*SEG;
   if(G.section%3!==2) {
@@ -2665,12 +3203,14 @@ function tourStep() {
   // Les vols après les étapes 2 et 4 peuvent être passés sans perdre de temps.
   t.before=G.time;
   audio.sfx('check');
-  if(t.leg===1 || t.leg===3) tourBonus(t.leg===1?0:1);
+  if(t.leg>=1 && t.leg<=3) tourBonus([0,0,2,1][t.leg]);
   else tourResume();
 }
 function tourHud() {
   const t=G.tour;
   if(G.state!=='race') return;
+  turboHud();slideHud();
+  climateHud();
   if(!t.sign) {racerHud();return;}
   const meters=Math.max(0,Math.ceil(secStart(G.section+1)*SEG-Pl.pos-CARZ));
   const pair=tourForks[t.leg];
@@ -2717,14 +3257,15 @@ function tourDraw(done) {
     tourLine(tourNames[i],x,y+(i===0||i===7||i%2?-13:8),on?YEL:WHITE);
   }
   if(done) {
-    tourLine('SCORE  '+G.score,160,125,YEL);
-    tourLine('DUELS WON  '+t.wins+'/5     FLIGHT  +'+t.bonusTime+' S',160,140);
-    tourLine(t.best?'PREVIOUS BEST  '+t.best:'FIRST CLEAR',160,154,CYAN);
+    tourLine('DRIFTS '+(G.stats.drifts||0)+'     SECRET PASSES '+(G.stats.cuts||0),160,119,CYAN);
+    tourLine('SCORE  '+G.score+'    TURBOS  '+(G.stats.turbos||0),160,131,YEL);
+    tourLine('DUELS WON  '+t.wins+'/5     BONUS  +'+t.bonusTime+' S',160,143);
+    tourLine(t.best?'PREVIOUS BEST  '+t.best:'FIRST CLEAR',160,155,CYAN);
     tourLine('CONFIRM TO RETURN',160,174);
   } else {
     tourLine('PICK A LANE AT EACH FORK',160,124);
     tourLine('LEFT  +5 SEC     RIGHT  +50000 PTS',160,137,CYAN);
-    tourLine(tourBest(route)?'BEST  '+tourBest(route):'5 DUELS   /   2 BONUS FLIGHTS',160,152,YEL);
+    tourLine(tourBest(route)?'BEST  '+tourBest(route):'5 DUELS   /   3 BONUS STAGES',160,152,YEL);
     tourLine('ENTER  START       ESC  BACK',160,174,WHITE);
   }
   G.routeImage={route,done,pixels:fb.slice()};
@@ -2761,6 +3302,86 @@ function tourMarker(X,Y,s,it,z) {
     const a=x+dir*(h-2*Math.abs(j));
     rect(a-h-1,y+j,2*h+2,1,INKB);
     rect(a-h+1,y+j,2*h-2,1,col);
+  }
+}
+
+// ===== 10_turbo.js
+// Grand Tour seulement. Le calcul se fait à 60 Hz, indépendamment du rendu.
+// Une charge appartient à un véhicule précis, jamais à une file entière.
+const TURBO_CHARGE=30, TURBO_READY=84, TURBO_BURN=108, TURBO_MAX=92;
+function turboReset() {
+  G.tour.turbo={car:null,charge:0,ready:0,burn:0,lock:0};
+}
+function turboCancel() {
+  const b=G.tour.turbo;
+  if(b.car || b.burn) b.lock=18;
+  b.car=null; b.charge=b.ready=b.burn=0;
+}
+// Après la poussée, revenir progressivement à la limite au lieu de couper net.
+function turboVelocity(p,dt) {
+  const b=G.tour.turbo;
+  if(p.brake || p.off || p.spin || !p.gas) turboCancel();
+  if(b.burn) return clamp(p.v+22*dt,0,TURBO_MAX);
+  return p.v>VMAX ? Math.max(VMAX,p.v-16*dt) : clamp(p.v,0,VMAX);
+}
+function turboStep() {
+  const b=G.tour.turbo;
+  if(Pl.crash || Pl.spin || Pl.off || Pl.brake || !Pl.gas) { turboCancel();return; }
+  if(b.burn) {
+    if(!--b.burn) b.lock=45;
+    return;
+  }
+  if(b.lock) { b.lock--;return; }
+  if(Pl.v<30 || G.tour.sign) {b.charge=b.ready=0;b.car=null;return;}
+  const pos=Pl.pos+CARZ;
+  if(b.ready) {
+    const c=b.car;
+    if(--b.ready===0 || c.hit>0 || c.z<pos-1 || c.z>pos+65 || !G.traffic.includes(c)) {
+      turboCancel();return;
+    }
+    // Sortie franche du sillage, avec une marge de carrosserie.
+    if(Math.abs(c.x-Pl.x)>c.w+1.05 && Math.sign(Pl.x-c.x)*Pl.st>.15) {
+      b.burn=TURBO_BURN;b.car=null;b.ready=b.charge=0;
+      G.stats.turbos=(G.stats.turbos||0)+1;
+      audio.sfx('near',6);
+    }
+    return;
+  }
+  let target=null,nearest=56;
+  for(let i=0;i<G.traffic.length;i++) {
+    const c=G.traffic[i], gap=c.z-pos;
+    if(gap<6 || gap>=nearest || c.passed || c.hit>0 || Math.abs(c.x-Pl.x)>1.35)continue;
+    nearest=gap;target=c;
+  }
+  if(target!==b.car) {b.car=target;b.charge=0;}
+  if(target && ++b.charge===TURBO_CHARGE) {
+    b.ready=TURBO_READY;audio.sfx('sel');
+  }
+}
+function turboHud() {
+  const b=G.tour.turbo;
+  if(!b || G.state!=='race')return;
+  const x=AX(312,'r'), y=U(174);
+  const fuel=b.burn?b.burn/TURBO_BURN:b.charge/TURBO_CHARGE;
+  const color=b.ready?YEL:b.burn?0xfffeff83:CYAN;
+  const label=b.burn?'TURBO!':b.ready?'PULL OUT!':b.charge?'DRAFT':'TURBO';
+  text(label,312,163,fuel?color:WHITE,{...OL,a:'r',align:1});
+  rect(x-U(54),y-U(1),U(54),U(6),INKB);
+  for(let i=0;i<10;i++) rect(x-U(52-5*i),y,U(4),U(4),fuel*10>i?color:0xff60483b);
+  if(!b.burn)return;
+  // Filets périphériques. Aucun tirage dans le générateur du trafic.
+  for(let i=0;i<10;i++) {
+    const d=(i*41+G.frame*7)%89;
+    const dx=U(8+d*.72), w=U(3+d*.14);
+    rect(i&1?dx:W-dx-w,U(82+((d+i*9)%68)),w,U(1),i%3?CYAN:WHITE);
+  }
+  if(!Pl.h) {
+    const cx=Math.round(CX+(Pl.x-V.camX)*FOC/CARZ);
+    for(const dir of [-1,1]){
+      const left=cx+dir*U(17);
+      rect(left-U(3),U(191),U(6),U(6+(G.frame%3)),CYAN);
+      rect(left-U(1),U(191),U(2),U(5),WHITE);
+    }
   }
 }
 
@@ -2944,19 +3565,23 @@ function drawItem(X, Y, s, fg, fogC, it, z) {
 const WX = Array.from({ length: 150 }, () => ({ x: fxr() * 320, y: fxr() * 200, z: fxr.range(.4, 1), p: fxr() * 6 }));
 const WX2 = (r => Array.from({ length: 300 }, () => ({ x: r() * 640, y: r() * 360, z: r.range(.4, 1), p: r() * 6 })))(RNG(78));
 function weather() {
-  const S = STAGES[V.stage], k = S.fx, sp = Pl.v / VMAX, cv = T.curve[segAt(Pl.pos)] * sp; if (V.tunnel || k === 'flare') return; const ins = clamp(Math.min(V.prog * 30, (1 - V.prog) * 30), .15, 1), n = { petals: 70, snow: 150, rain: 120, embers: 60, bubbles: 60, space: 46, dust: 26 }[k] * ins * (HD ? 2 : 1) | 0;
+  // La météo du Tour dispose de son propre générateur. Le nombre de gouttes
+  // ne doit pas influencer le comportement des véhicules au prochain virage.
+  const climate = G.state==='race' ? G.tour?.climate : null;
+  const rnd = climate ? climate.rng : fxr;
+  const S = STAGES[V.stage], k = climate ? climate.kind : S.fx, sp = Pl.v / VMAX, cv = T.curve[segAt(Pl.pos)] * sp; if (V.tunnel || k === 'flare') return; const ins = clamp(Math.min(V.prog * 30, (1 - V.prog) * 30), .15, 1), n = { petals: 70, snow: 150, rain: 120, embers: 60, bubbles: 60, space: 46, dust: 26 }[k] * ins * (climate ? climate.density : 1) * (HD ? 2 : 1) | 0;
   for (let i = 0; i < n; i++) {
     const q = (HD ? WX2 : WX)[i], ox = (q.x - CX) / CX, z = q.z; let dx = ox * sp * 3.4 * z - cv * .3, dy = 0, c = WHITE;
     if (k === 'petals') { dx += Math.sin(V.time * 2 + q.p) * .5 + .3; dy = .5 * z + sp * z * 1.3; c = i % 3 ? 0xffd0b8ff : 0xfff0e8ff; } else if (k === 'snow') { dx += Math.sin(V.time * 1.5 + q.p) * .3; dy = .6 * z + sp * z * 1.7; c = z > .7 ? WHITE : 0xfff0d8c0; } else if (k === 'rain') { dy = 6.5 * z; dx = dx * 1.2 - .8; c = z > .75 ? 0xffe0b0a0 : 0xffa07060; } else if (k === 'embers') { dx += Math.sin(V.time * 3 + q.p) * .6; dy = -.8 * z + sp * z * .8; c = i % 3 ? 0xff2080ff : 0xff60e0ff; } else if (k === 'bubbles') { dy = -.9 * z; dx += Math.sin(V.time * 3 + q.p) * .4; c = 0xfffff0c0; } else if (k === 'space') { dx *= 2; dy = (q.y - V.hor) / U(90) * sp * 4 * z; c = i & 1 ? 0xffffd0f0 : 0xfffff0c0; } else { dx -= 1.2; dy = Math.sin(q.p + V.time) * .2 + sp * .5; c = i & 1 ? 0xff70a0d8 : 0xff90c0f0; }
-    if (HD) { dx *= K; dy *= K; } q.x += dx; q.y += dy; if (q.x < -4 || q.x > W + 4 || q.y < -6 || q.y > H + 4) { q.x = fxr() * W; q.y = k === 'bubbles' || k === 'embers' ? U(90) + fxr() * U(110) : sp > .5 && k !== 'rain' ? fxr() * U(120) : -4; if (k === 'space') { q.x = CX + fxr.range(-70, 70) * K; q.y = V.hor + fxr.range(-30, 30) * K; } }
+    if (HD) { dx *= K; dy *= K; } q.x += dx; q.y += dy; if (q.x < -4 || q.x > W + 4 || q.y < -6 || q.y > H + 4) { q.x = rnd() * W; q.y = k === 'bubbles' || k === 'embers' ? U(90) + rnd() * U(110) : sp > .5 && k !== 'rain' ? rnd() * U(120) : -4; if (k === 'space') { q.x = CX + rnd.range(-70, 70) * K; q.y = V.hor + rnd.range(-30, 30) * K; } }
     const x = Math.round(q.x), y = Math.round(q.y); if (HD) { // finer flakes and drops, never bigger pixels
-      if (k === 'rain') { for (let j = 0; j < 11 * z; j++) px(x + (dx * j / 12 | 0), y + j, c); if (y > 230 && fxr() < .08) { px(x - 2, y, WHITE); px(x + 2, y, WHITE); px(x - 1, y - 1, c); px(x + 1, y - 1, c); } }
+      if (k === 'rain') { for (let j = 0; j < 11 * z; j++) px(x + (dx * j / 12 | 0), y + j, c); if (y > 230 && rnd() < .08) { px(x - 2, y, WHITE); px(x + 2, y, WHITE); px(x - 1, y - 1, c); px(x + 1, y - 1, c); } }
       else if (k === 'petals') { const t = V.time * 6 + q.p | 0, a = t & 1, r = z > .8 ? 3 : z > .6 ? 2 : 1; for (let j = 0; j < r; j++) { px(x + j, y + (a ? j >> 1 : 0), c); px(x + j, y + 1 + (a ? j >> 1 : 0), j ? c : 0xffb890f0); if (r > 2 && t & 2) px(x + j, y - 1, 0xffffffff); } }
       else if (k === 'snow') { if (z > .88) dot(x, y, 2, c); else if (z > .62) dot(x, y, 1, c); else px(x, y, c); }
       else if (k === 'bubbles') { const r = z > .85 ? 4 : z > .65 ? 3 : 1; for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) { const d = i * i + j * j; if (d <= r * r + 1 && d > (r - 1) * (r - 1)) px(x + i, y + j, c); } px(x - (r >> 1), y - (r >> 1), WHITE); }
       else if (k === 'space' && sp > .5) { for (let j = 0; j < 8 * z; j++) px(x - Math.round(dx * j * .16), y - Math.round(dy * j * .16), c); }
       else if (z > .75) dot(x, y, 1, c); else px(x, y, c); continue; }
-    if (k === 'rain') { for (let j = 0; j < 5 * z; j++) px(x + (dx * j / 6.5 | 0), y + j, c); if (y > 130 && fxr() < .05) { px(x - 1, y, WHITE); px(x + 1, y, WHITE); } } else if (k === 'petals') { px(x, y, c); if (z > .6) px(x + 1, y + ((V.time * 6 + q.p | 0) & 1), c); if (z > .85) px(x, y + 1, 0xffb890f0); } else if (k === 'snow') { px(x, y, c); if (z > .7) { px(x + 1, y, c); if (z > .88) { px(x, y + 1, c); px(x + 1, y + 1, c); } } } else if (k === 'bubbles') { px(x, y, c); if (z > .7) { px(x + 2, y, c); px(x + 1, y - 1, c); px(x + 1, y + 1, 0xffd0c080); px(x, y, WHITE); } } else if (k === 'space' && sp > .5) { for (let j = 0; j < 4 * z; j++) px(x - Math.round(dx * j * .3), y - Math.round(dy * j * .3), c); } else px(x, y, c);
+    if (k === 'rain') { for (let j = 0; j < 5 * z; j++) px(x + (dx * j / 6.5 | 0), y + j, c); if (y > 130 && rnd() < .05) { px(x - 1, y, WHITE); px(x + 1, y, WHITE); } } else if (k === 'petals') { px(x, y, c); if (z > .6) px(x + 1, y + ((V.time * 6 + q.p | 0) & 1), c); if (z > .85) px(x, y + 1, 0xffb890f0); } else if (k === 'snow') { px(x, y, c); if (z > .7) { px(x + 1, y, c); if (z > .88) { px(x, y + 1, c); px(x + 1, y + 1, c); } } } else if (k === 'bubbles') { px(x, y, c); if (z > .7) { px(x + 2, y, c); px(x + 1, y - 1, c); px(x + 1, y + 1, 0xffd0c080); px(x, y, WHITE); } } else if (k === 'space' && sp > .5) { for (let j = 0; j < 4 * z; j++) px(x - Math.round(dx * j * .3), y - Math.round(dy * j * .3), c); } else px(x, y, c);
   }
 }
 function particles(dt) {
@@ -2971,7 +3596,11 @@ function drawScene() {
   if (G.tour) tourItems(items);
   if (G.challenge) challengeItems(items);
   else if (G.sprint?.ghost) addGhost(G.sprint, items);
-  renderWorld({ pos: Pl.pos, x: Pl.x, hor: Math.round(G.hor * K), items, hero: drawHero, lift: Pl.h * .35 }); weather(); flare(); particles(DT); if (HD) trafficPump(2.5);
+  renderWorld({ sky:G.tour?climateSky:null, pos: Pl.pos, x: Pl.x, hor: Math.round(G.hor * K), items, hero: drawHero, lift: Pl.h * .35 });
+  if(G.tour) climateOverlay();
+  weather();
+  if(!G.tour?.climate?.night && !(G.tour?.climate?.density > .2)) flare();
+  particles(DT); if (HD) trafficPump(2.5);
   if (G.shake > 0) { const a = Math.ceil(G.shake * 5 * K), dy = Math.round(Math.sin(G.frame * 2.1) * a), dx = Math.round(Math.cos(G.frame * 1.7) * a * .6); if (dy || dx) { backB.set(fb); for (let y = 0; y < H; y++) { const sy = clamp(y + dy, 0, H - 1); for (let x = 0; x < W; x++) fb[y * W + x] = backB[sy * W + clamp(x + dx, 0, W - 1)]; } } }
   if (G.flash > 0) { const l = G.flash * 60; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (bay(x, y) < l) fb[y * W + x] = WHITE; }
 }
@@ -3018,7 +3647,7 @@ function titleScreen() {
   }
   if (G.page === 1) { panel(50, 84, 220, 92, INKB, 46); text('BEST DRIVERS', 160, 90, YEL, { ...O, align: .5 }); store.d.scores.forEach(([n, s, st], i) => { const y = 104 + i * 13, c = [YEL, WHITE, WHITE, WHITE, WHITE][i]; text(`${i + 1}`, 66, y, PINK, O); text(n, 84, y, c, O); text(pad(s, 8), 196, y, c, { ...O, align: 1 }); text(st > 8 ? 'ALL CLEAR' : `STAGE ${st}`, 258, y, CYAN, { ...O, align: 1 }); }); if (G.frame & 32) text('PRESS ENTER', 160, 184, WHITE, { ...OL, align: .5 }); return; }
   if (G.page === 2) { panel(38, 82, 244, 98, INKB, 48); [['ARROWS / WASD', 'STEER, GAS, BRAKE'], ['GAMEPAD', 'STICK, A GAS, B BRAKE'], ['TOUCH', 'LEFT / RIGHT SIDE'], ['C', 'CRT FILTER ON / OFF'], ['P / ESC', 'PAUSE'], ['M', 'MUSIC ON / OFF'], ['H', '320X200 / HD, ON THIS MENU']].forEach(([a, b], i) => { text(a, 48, 87 + i * 13, YEL, O); text(b, 272, 87 + i * 13, WHITE, { ...O, align: 1 }); }); return; }
-  panel(66, 87, 188, 93, INKB, 44); MENU().forEach((m, i) => { const y = 91 + tourOrder.indexOf(i) * 11, on = G.menu === i; if (on) rect(UX(69), U(y - 2), U(182), U(12), 0xff702848); text(m, 160, y, on ? (G.frame & 8 ? YEL : WHITE) : 0xffd8c8c8, { ...OL, align: .5 }); if (on) { const a = G.frame >> 3 & 1; if (HD) { for (let j = 0; j < 13; j++) for (let k = 0; k < 7 - Math.abs(6 - j); k++) { px(UX(73) + a * 2 + k, U(y) + j, YEL); px(UX(247) - a * 2 - k, U(y) + j, YEL); } } else for (let j = 0; j < 7; j++) for (let k = 0; k < 4 - Math.abs(3 - j); k++) { px(73 + a + k, y + j, YEL); px(246 - a - k, y + j, YEL); } } }); text(G.menu === 1 ? STAGES[G.sprintSel || 0].name + '   /   SOLO 4.3 KM' : G.menu === 7 ? '5 LEGS   /   8 ROUTES   /   2 FLIGHTS' : G.menu === 6 ? arcadeTips[G.arcade || 0] : 'BEAT THE CLOCK. EIGHT WORLDS. ONE ROAD.', 160, 184, CYAN, { ...OL, align: .5 });
+  panel(66, 87, 188, 93, INKB, 44); MENU().forEach((m, i) => { const y = 91 + tourOrder.indexOf(i) * 11, on = G.menu === i; if (on) rect(UX(69), U(y - 2), U(182), U(12), 0xff702848); text(m, 160, y, on ? (G.frame & 8 ? YEL : WHITE) : 0xffd8c8c8, { ...OL, align: .5 }); if (on) { const a = G.frame >> 3 & 1; if (HD) { for (let j = 0; j < 13; j++) for (let k = 0; k < 7 - Math.abs(6 - j); k++) { px(UX(73) + a * 2 + k, U(y) + j, YEL); px(UX(247) - a * 2 - k, U(y) + j, YEL); } } else for (let j = 0; j < 7; j++) for (let k = 0; k < 4 - Math.abs(3 - j); k++) { px(73 + a + k, y + j, YEL); px(246 - a - k, y + j, YEL); } } }); text(G.menu === 1 ? STAGES[G.sprintSel || 0].name + '   /   SOLO 4.3 KM' : G.menu === 7 ? '5 LEGS   /   8 ROUTES   /   3 BONUSES' : G.menu === 6 ? arcadeTips[G.arcade || 0] : 'BEAT THE CLOCK. EIGHT WORLDS. ONE ROAD.', 160, 184, CYAN, { ...OL, align: .5 });
 }
 const LET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!.- ';
 function entryScreen() { drawScene(); shade(0, 0, W, H, INKB, 40); bigC('GREAT DRIVE', 160, 26, { h: 22, t: 4, sx: .85, shear: .18, ...CHROME }); text(`SCORE ${pad(G.score, 8)}`, 160, 62, YEL, { ...O, align: .5 }); text('ENTER YOUR INITIALS', 160, 78, WHITE, { ...O, align: .5 }); G.ini.forEach((c, i) => { const x = 116 + i * 44; bigC(LET[c] === ' ' ? '-' : LET[c], x, 98, { h: 30, t: 6, sx: .85, grad: i === G.inp ? ['#fff8a0', '#ffe030', '#ff9010'] : ['#c0d0ff', '#6080d0'], ol: '#180830' }); if (i === G.inp && G.frame & 16) rect(UX(x - 14), U(136), U(28), U(3), YEL); }); text('UP / DOWN LETTER    ENTER NEXT', 160, 156, CYAN, { ...O, align: .5 }); }
@@ -3032,7 +3661,7 @@ function draw() {
     case 'routeMap': tourDraw(false); break;
     case 'tourFinish': tourDraw(true); break;
     case 'interlude': interludeDraw(); break;
-    case 'flight': bonusDraw(G.flight); break;
+    case 'flight': if(G.interlude?.mode===2)hydroDraw(G.flight);else bonusDraw(G.flight); break;
     case 'bonusResult': if (G.challenge) challengeResult(); else flightResult(); break;
     case 'result': if (G.sprint.rival) rivalFinish(); else sprintResult(); break;
     case 'title': titleScreen(); break; case 'entry': entryScreen(); break; case 'goal': goalScreen(); break; case 'credits': creditScreen(); break;
@@ -3219,7 +3848,7 @@ function tick() {
   } else if (S === 'interlude') interludeTick(p);
   else if (S === 'flight') {
     if (p.pause || p.esc) pause();
-    else if (bonusTick(G.flight, { l:keys.l || touch.l || gpS.l, r:keys.r || touch.r || gpS.r,
+    else if ((G.interlude?.mode===2 ? hydroTick : bonusTick)(G.flight, { l:keys.l || touch.l || gpS.l, r:keys.r || touch.r || gpS.r,
       g:keys.u || gpS.g || touch.g, b:keys.d || touch.b || gpS.b, ax:gpS.ax })) { if(G.tour) tourBonusFinish(); else finishBonus(); }
   } else if (S === 'bonusResult') {
     if (p.l || p.r) chooseArcade(p.r ? 1 : -1);

@@ -3,7 +3,7 @@
 import fs from 'fs';
 const [G, M, O] = process.argv.slice(2), rd = f => fs.readFileSync(`${G}/src/${f}`, 'utf8');
 const hd = process.env.SUNSTREAK_HD === '1';
-const files = Object.fromEntries(['00_util', '01_font', '02_sprites', '03_cars', '04_props', '05_backdrops', '06_stages', '07_render', '09_songs', '10_arcade', '10_bonus', '10_challenge', '10_ghost', '10_game', '10_sprint', '10_tour', '10_racers', '10_interlude', '11_intro', '11_screens', '14_main'].map(f => [f, rd(f + '.js')]));
+const files = Object.fromEntries(['00_util', '01_font', '02_sprites', '03_cars', '04_props', '05_backdrops', '06_stages', '07_render', '09_songs', '10_arcade', '10_bonus', '10_challenge', '10_ghost', '10_game', '10_sprint', '10_tour', '10_racers', '10_interlude', '10_climate', '10_turbo', '10_hydro', '10_slide', '11_intro', '11_screens', '14_main'].map(f => [f, rd(f + '.js')]));
 const sub = (f, a, b) => { const n = files[f].split(a).length - 1; if (n !== 1) throw Error(`${f}: found ${n} times: ${a.slice(0, 90)}`); files[f] = files[f].replace(a, () => b); };
 const cut = (f, a, z, b) => { const t = files[f], i = t.indexOf(a), j = t.indexOf(z, i + a.length); if (i < 0 || j < 0 || t.indexOf(a, i + 1) >= 0) throw Error(`${f}: ${a.slice(0, 90)}`); files[f] = t.slice(0, i) + b + t.slice(j + z.length); };
 const fn = (f, name, b) => cut(f, `\nfunction ${name}(`, '\n', '\n' + b + '\n'); // a one-line function
@@ -60,7 +60,7 @@ files['04_props'] += "\nfor (const n in P) { P[n].nid = SC['P:' + n].nid; P[n].p
 // the world
 { const t = files['07_render'], keep = t.match(/^(?:let FOC|const V|const TH) .*$/gm); if (keep.length !== 3) throw Error('07_render constants'); files['07_render'] = keep.join('\n').replace('let FOC = 200;', 'const FOC = 200 * K;') + `
 const MATN = ${JSON.stringify(JSON.parse(fs.readFileSync(M)))}, PAL = { stars: 0, dark: 0, sun: null, m: new Proxy({}, { get: (t, n) => { const i = MATN.indexOf(n); return i < 0 ? undefined : nat.material(i); } }) }, SUN = { k: 0 };
-function viewSync() { V.hor = VB[0]; V.camX = VB[1]; V.camY = VB[2]; V.camZ = VB[3]; V.stage = VB[4]; V.prog = VB[5]; V.tunnel = VB[6]; V.sunX = VB[7]; V.sunY = VB[8]; PAL.stars = VB[9]; if (VB[10] < 0) PAL.sun = null; else { SUN.k = VB[10]; PAL.sun = SUN; } PAL.dark = VB[11]; V.pal = PAL; }
+function viewSync() { V.hor = VB[0]; V.camX = VB[1]; V.camY = VB[2]; V.camZ = VB[3]; V.stage = VB[4]; V.prog = VB[5]; V.tunnel = VB[6]; V.sunX = VB[7]; V.sunY = VB[8]; PAL.stars = VB[9]; if (VB[10] < 0) PAL.sun = null; else { SUN.k = VB[10]; PAL.sun = SUN; } PAL.dark = VB[11]; V.pal = PAL; if(G.tour)climateSky(); }
 const maxMoving = 256, positions = new Float64Array(maxMoving * 4 + 1);
 positions[maxMoving * 4] = STAGES.reduce((mask, stage, i) => stage.wet ? mask | (1 << i) : mask, 0);
 function renderWorld(o) {
@@ -97,7 +97,7 @@ cut('11_screens', 'const WX = Array.from(', '\nfunction weather() {', `const WX 
   for (let i = 0; i < WX.length; i += 4) { WX[i] = r() * W; WX[i + 1] = r() * H; WX[i + 2] = r.range(.4, 1); WX[i + 3] = r() * 6; }
 }
 function weather() {`);
-cut('11_screens', '  for (let i = 0; i < n; i++) {\n    const q = (HD ? WX2 : WX)[i]', '\n  }\n', '  fxr.restore(nat.weather(WK.indexOf(k), n, sp, cv, WX.buffer, fxr.state()));\n');
+cut('11_screens', '  for (let i = 0; i < n; i++) {\n    const q = (HD ? WX2 : WX)[i]', '\n  }\n', '  rnd.restore(nat.weather(WK.indexOf(k), n, sp, cv, WX.buffer, rnd.state()));\n');
 // the speed is written anew at each picture: its style gets a short name instead of being spelled out every time
 { const a = "{ h: 17, t: 3, sx: .85, shear: .14, grad: ['#ffffff', '#c0e8ff', '#60a0ff'], ol: '#101840', sh: [1, 2, '#080818'] }"; if (files['11_screens'].split(a).length !== 3) throw Error('speed style'); files['11_screens'] = files['11_screens'].split(a).join('SPD').replace('const CHROME =', () => `const SPD = ${a}; STYLE.set(NUM, '#1').set(NUMR, '#2').set(SPD, '#3');\nconst CHROME =`); sub('01_font', 'const key = s + JSON.stringify(o);', 'const key = s + (STYLE.get(o) || JSON.stringify(o));'); sub('01_font', 'const bigCache = new Map();', 'const bigCache = new Map(), STYLE = new Map();'); }
 // Fixed geometry is drawn in native code once per frame, rather than one JS call per pixel.
@@ -111,7 +111,7 @@ cut('11_screens','  const kmh = Math.round(p.v * KMH), n = 22,','; text(\'KM/H\'
   blit(speed, U(50) - speed.w, U(173)); text('KM/H'`);
 // The speed and timer have a bounded vocabulary. Keep their images separate from the on-demand word cache.
 sub('11_screens','function hud() {', `const speedSigns = [], timerSigns = [], urgentSigns = [];
-for (let i = 0; i <= Math.round(VMAX * KMH); i++) speedSigns.push(big(String(i), SPD));
+for (let i = 0; i <= Math.round(TURBO_MAX * KMH); i++) speedSigns.push(big(String(i), SPD));
 for (let i = 0; i <= 99; i++) timerSigns.push(big(pad(i,2), NUM));
 for (let i = 0; i <= 10; i++) urgentSigns.push(big(pad(i,2), NUMR));
 bigCache.clear();
@@ -182,6 +182,7 @@ sub('10_sprint', 'ENTER  RACE     ESC  MENU', 'A  RACE     SELECT  MENU');
 sub('11_screens', 'text(m, 160, y, on', 'text(m, i === 3 ? 157 : 160, y, on');
 // Afficher les boutons de la manette et réutiliser les décors des deux raids.
 sub('10_tour','ENTER  START       ESC  BACK','A  START       SELECT  BACK');
+files['10_hydro']=files['10_hydro'].replaceAll('ENTER  ','A  ').replaceAll('ESC  SKIP','SELECT  SKIP');
 sub('10_interlude','b.art = bonusArtwork(i.mode);','b.art = raidArt[i.mode];');
 files['10_interlude']=files['10_interlude'].replaceAll('ENTER  ','A  ').replace('ESC  SKIP','SELECT  SKIP');
 // Resolution is fixed per native executable. Let the player listen to all ten tracks instead.

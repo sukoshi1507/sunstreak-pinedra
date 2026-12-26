@@ -24,11 +24,15 @@ Both editions share records and up to eight optional ghost files beside the regu
 
 If **PROGRESS NOT SAVED** or **REPLAY NOT SAVED** appears, keep the game open. Restore access to storage and return to the title screen to retry. Unsaved times and ghosts remain playable for the current session. Run `tools/test-recovery.sh ../work` to check failed writes with temporary profiles.
 
-## Grand Tour 0.4.0
+## Grand Tour 0.5.0
 
 From Start Game, press Up twice and press A. Left and Right preview the eight routes. The actual choice is made by steering through the gate at the end of each of the first three legs. The left lane adds five seconds. The right lane awards 50,000 points. Beat the local driver between kilometres one and four to earn 25,000 points. Optional flights after legs two and four can add up to twelve seconds each.
 
-Run `tools/test-tour.sh ../work` to check the eight routes, SD/HD record sharing and continuous driving on both PC editions. The installed files are listed in `checksums/0.4.0.sha256`. Eight six-second samples on the installed HD edition averaged 59.60 rendered frames per second.
+Brake while steering for 0.2 seconds and accelerate at GAS! to exit a drift. Look for the secret pass in the second sector. After leg three, steer through the Hydro Rush gates for up to six extra seconds.
+
+Draft behind a traffic car on the throttle for half a second. Steer out at **PULL OUT!** to boost for 1.8 seconds. Two weather fronts per world change visibility while grip stays constant.
+
+Run `tools/test-tour.sh ../work` to check the eight routes, SD/HD record sharing and continuous driving on both PC editions. The installed files are listed in `checksums/0.5.0.sha256`. See NOTES.md for the 0.5.0 measurements across four scenes.
 
 ## Previous release 0.3.7
 
@@ -40,7 +44,7 @@ Run `tools/test-campaign.sh ../work` to finish the campaign in each PC build and
 
 ## Build and test
 
-The folder `game/` is the browser source that version 0.4.0 was built from (without the Game Boy Advance port). To rebuild from it, use `G=game` below.
+The folder `game/` is the browser source that version 0.5.0 was built from (without the Game Boy Advance port). To rebuild from it, use `G=game` below.
 
 Run from this directory. The dedicated browser source copy in `../work/sunstreak-src` must include `src/10_sprint.js` and an up-to-date `index.html`. The builds need the Pinedra runtime, the pinned QuickJS source, Node, Chromium and GCC. ARM builds use the local Docker image `pinedra-arm`. PC builds use SDL2 and zlib.
 

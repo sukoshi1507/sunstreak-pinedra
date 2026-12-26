@@ -1,6 +1,48 @@
 # SUNSTREAK sur Pinedra : notes de travail (26/12/2026)
 
-**Sources.** `game/` contient la copie exacte du JavaScript de la 0.4.0 (`../work/sunstreak-src`, sans la GBA). Elle reconstruit à l'identique les deux `game.js` installés. NEWG continue d'évoluer (`10_climate.js`, `10_turbo.js`) et n'est pas inclus au-delà.
+**Sources.** Le JavaScript de `game/` et de `../work/sunstreak-src` produit les mêmes fichiers SD et HD en 0.5.0. Les tests de conduite utilisent des profils temporaires.
+
+## 0.5.0 · Grand Tour · 26 décembre 2026
+
+Freiner en braquant pendant 12 pas à partir de 40 m/s, puis relâcher le frein et accélérer au signal GAS! pour une poussée de 48 pas. Une balise indique un passage secret de 420 m dans le deuxième secteur de chaque monde. Le jour, le crépuscule, la nuit et l’aube suivent la distance. Après la troisième étape, Hydro Rush propose douze portes en 30 secondes, trois vies et jusqu’à 12 000 points et six secondes. Les deux vols restent disponibles après les étapes 2 et 4. Le jeu conserve les anciens records par parcours.
+
+Le navigateur et les deux exécutables PC ont terminé cinq étapes, trois bonus et cinq duels avec un score identique de 11 537 578. Les tests de conduite vérifient les huit itinéraires et la relecture des records entre les deux résolutions. Les 331 références visuelles classiques restent inchangées.
+
+Mesures sur MiSTer via `tools/tests/tour-050-live.js` du port et profil temporaire. Chaque fenêtre couvre environ cinq secondes. Le scénario vérifie aussi le drift, le saut de 420 m, le temps gelé et deux portes réussies. Les quatre valeurs sont des mesures d’images nouvelles. La SD a été testée avant une modification de la boucle qui parcourt les étoiles. Le MiSTer était occupé lors de la tentative de répétition après installation. Les chiffres HD correspondent au rendu retenu.
+
+| Scène | SD (i/s) | HD (i/s) |
+|---|---:|---:|
+| Hydro Rush | 60,00 | 60,00 |
+| Neon City de nuit | 60,00 | 46,53 |
+| Cendres de Dino Volcano | 59,20 | 58,27 |
+| Tempête ionique | 60,00 | 51,92 |
+
+Sur la même séquence HD à Neon City, le contrôle sans coloration du ciel a donné 52,09 i/s. La variante à six bandes a atteint 48,18 i/s mais a réduit la cadence des deux autres mondes. Le dégradé complet reste actif. Les fenêtres courtes ne garantissent pas 60 i/s sur une course complète.
+
+Les 20 empreintes installées ont été relues après publication sur la carte locale. Les quatre fichiers remplacés restent disponibles dans `/media/fat/.ss-perf.nOSV25/previous`. Sauvegarde du port avant mise à jour dans `../work/sunstreak-backup-0.4.1.zbeED0`.
+
+## 0.4.1 · Aspiration et météo · 26 décembre 2026
+
+Dans Grand Tour, rester une demi-seconde derrière la même voiture du trafic puis déboîter sous les gaz dès que PULL OUT! apparaît. La poussée dure 1,8 s. Le test atteint 337 km/h sur les deux éditions MiSTer. Les huit mondes ont chacun deux fronts météo liés à la distance. Les particules utilisent un générateur indépendant pour conserver le même trafic. L’adhérence et les règles de la campagne classique restent inchangées.
+
+Sur MiSTer, le scénario `tools/tests/boost-live.js` du port vérifie le turbo puis mesure les images nouvelles sur 3,5 s par monde après une seconde de stabilisation dans le premier front. Moyennes pondérées de 59,99 i/s en SD et 59,72 en HD. Dino Volcano reste à surveiller. Les mesures courtes ne garantissent pas 60 i/s sur une course complète.
+
+| Monde | SD (i/s) | HD (i/s) |
+|---|---:|---:|
+| Azure Coast | 59,99 | 60,04 |
+| Redrock Canyon | 60,00 | 60,01 |
+| Sakura Highlands | 60,00 | 59,71 |
+| Frostbite Pass | 60,01 | 60,03 |
+| Neon City | 60,00 | 59,92 |
+| Dino Volcano | 60,00 | 58,24 |
+| The Abyss | 59,92 | 60,00 |
+| Cosmic Highway | 60,00 | 59,84 |
+
+Les chiffres du compteur sont précalculés jusqu’à la vitesse maximale du turbo sur Pinedra. Sur Cosmic Highway en HD, la référence longue donnait 59,42 i/s, la variante de route 59,30 et le ciel réutilisé 59,40. Les deux essais ont été écartés. Le moteur C reste identique à la 0.4.0.
+
+Tests PC SD et HD avec profils temporaires. Huit parcours validés, records relus dans l’autre résolution, cinq étapes continues à 12 127 238 points et quatre duels gagnés. Tests turbo et météo validés aussi sous Chromium et QEMU ARM. Les 331 références visuelles de la campagne restent inchangées.
+
+Après installation, huit échantillons de six secondes en conduite classique ont donné 59,89 i/s en HD. Les 20 empreintes de la version 0.4.1 ont été contrôlées sur la carte. Retour à la 0.4.0 possible avec les quatre fichiers conservés dans `/media/fat/.ss-perf.sbtmv7/previous`. Sauvegarde locale du port dans `../work/sunstreak-backup-0.4.0.8s1NXD`.
 
 ## 0.4.0 · Grand Tour · 26 décembre 2026
 

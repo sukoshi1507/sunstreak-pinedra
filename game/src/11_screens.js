@@ -31,19 +31,23 @@ function drawItem(X, Y, s, fg, fogC, it, z) {
 const WX = Array.from({ length: 150 }, () => ({ x: fxr() * 320, y: fxr() * 200, z: fxr.range(.4, 1), p: fxr() * 6 }));
 const WX2 = (r => Array.from({ length: 300 }, () => ({ x: r() * 640, y: r() * 360, z: r.range(.4, 1), p: r() * 6 })))(RNG(78));
 function weather() {
-  const S = STAGES[V.stage], k = S.fx, sp = Pl.v / VMAX, cv = T.curve[segAt(Pl.pos)] * sp; if (V.tunnel || k === 'flare') return; const ins = clamp(Math.min(V.prog * 30, (1 - V.prog) * 30), .15, 1), n = { petals: 70, snow: 150, rain: 120, embers: 60, bubbles: 60, space: 46, dust: 26 }[k] * ins * (HD ? 2 : 1) | 0;
+  // La météo du Tour dispose de son propre générateur. Le nombre de gouttes
+  // ne doit pas influencer le comportement des véhicules au prochain virage.
+  const climate = G.state==='race' ? G.tour?.climate : null;
+  const rnd = climate ? climate.rng : fxr;
+  const S = STAGES[V.stage], k = climate ? climate.kind : S.fx, sp = Pl.v / VMAX, cv = T.curve[segAt(Pl.pos)] * sp; if (V.tunnel || k === 'flare') return; const ins = clamp(Math.min(V.prog * 30, (1 - V.prog) * 30), .15, 1), n = { petals: 70, snow: 150, rain: 120, embers: 60, bubbles: 60, space: 46, dust: 26 }[k] * ins * (climate ? climate.density : 1) * (HD ? 2 : 1) | 0;
   for (let i = 0; i < n; i++) {
     const q = (HD ? WX2 : WX)[i], ox = (q.x - CX) / CX, z = q.z; let dx = ox * sp * 3.4 * z - cv * .3, dy = 0, c = WHITE;
     if (k === 'petals') { dx += Math.sin(V.time * 2 + q.p) * .5 + .3; dy = .5 * z + sp * z * 1.3; c = i % 3 ? 0xffd0b8ff : 0xfff0e8ff; } else if (k === 'snow') { dx += Math.sin(V.time * 1.5 + q.p) * .3; dy = .6 * z + sp * z * 1.7; c = z > .7 ? WHITE : 0xfff0d8c0; } else if (k === 'rain') { dy = 6.5 * z; dx = dx * 1.2 - .8; c = z > .75 ? 0xffe0b0a0 : 0xffa07060; } else if (k === 'embers') { dx += Math.sin(V.time * 3 + q.p) * .6; dy = -.8 * z + sp * z * .8; c = i % 3 ? 0xff2080ff : 0xff60e0ff; } else if (k === 'bubbles') { dy = -.9 * z; dx += Math.sin(V.time * 3 + q.p) * .4; c = 0xfffff0c0; } else if (k === 'space') { dx *= 2; dy = (q.y - V.hor) / U(90) * sp * 4 * z; c = i & 1 ? 0xffffd0f0 : 0xfffff0c0; } else { dx -= 1.2; dy = Math.sin(q.p + V.time) * .2 + sp * .5; c = i & 1 ? 0xff70a0d8 : 0xff90c0f0; }
-    if (HD) { dx *= K; dy *= K; } q.x += dx; q.y += dy; if (q.x < -4 || q.x > W + 4 || q.y < -6 || q.y > H + 4) { q.x = fxr() * W; q.y = k === 'bubbles' || k === 'embers' ? U(90) + fxr() * U(110) : sp > .5 && k !== 'rain' ? fxr() * U(120) : -4; if (k === 'space') { q.x = CX + fxr.range(-70, 70) * K; q.y = V.hor + fxr.range(-30, 30) * K; } }
+    if (HD) { dx *= K; dy *= K; } q.x += dx; q.y += dy; if (q.x < -4 || q.x > W + 4 || q.y < -6 || q.y > H + 4) { q.x = rnd() * W; q.y = k === 'bubbles' || k === 'embers' ? U(90) + rnd() * U(110) : sp > .5 && k !== 'rain' ? rnd() * U(120) : -4; if (k === 'space') { q.x = CX + rnd.range(-70, 70) * K; q.y = V.hor + rnd.range(-30, 30) * K; } }
     const x = Math.round(q.x), y = Math.round(q.y); if (HD) { // finer flakes and drops, never bigger pixels
-      if (k === 'rain') { for (let j = 0; j < 11 * z; j++) px(x + (dx * j / 12 | 0), y + j, c); if (y > 230 && fxr() < .08) { px(x - 2, y, WHITE); px(x + 2, y, WHITE); px(x - 1, y - 1, c); px(x + 1, y - 1, c); } }
+      if (k === 'rain') { for (let j = 0; j < 11 * z; j++) px(x + (dx * j / 12 | 0), y + j, c); if (y > 230 && rnd() < .08) { px(x - 2, y, WHITE); px(x + 2, y, WHITE); px(x - 1, y - 1, c); px(x + 1, y - 1, c); } }
       else if (k === 'petals') { const t = V.time * 6 + q.p | 0, a = t & 1, r = z > .8 ? 3 : z > .6 ? 2 : 1; for (let j = 0; j < r; j++) { px(x + j, y + (a ? j >> 1 : 0), c); px(x + j, y + 1 + (a ? j >> 1 : 0), j ? c : 0xffb890f0); if (r > 2 && t & 2) px(x + j, y - 1, 0xffffffff); } }
       else if (k === 'snow') { if (z > .88) dot(x, y, 2, c); else if (z > .62) dot(x, y, 1, c); else px(x, y, c); }
       else if (k === 'bubbles') { const r = z > .85 ? 4 : z > .65 ? 3 : 1; for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) { const d = i * i + j * j; if (d <= r * r + 1 && d > (r - 1) * (r - 1)) px(x + i, y + j, c); } px(x - (r >> 1), y - (r >> 1), WHITE); }
       else if (k === 'space' && sp > .5) { for (let j = 0; j < 8 * z; j++) px(x - Math.round(dx * j * .16), y - Math.round(dy * j * .16), c); }
       else if (z > .75) dot(x, y, 1, c); else px(x, y, c); continue; }
-    if (k === 'rain') { for (let j = 0; j < 5 * z; j++) px(x + (dx * j / 6.5 | 0), y + j, c); if (y > 130 && fxr() < .05) { px(x - 1, y, WHITE); px(x + 1, y, WHITE); } } else if (k === 'petals') { px(x, y, c); if (z > .6) px(x + 1, y + ((V.time * 6 + q.p | 0) & 1), c); if (z > .85) px(x, y + 1, 0xffb890f0); } else if (k === 'snow') { px(x, y, c); if (z > .7) { px(x + 1, y, c); if (z > .88) { px(x, y + 1, c); px(x + 1, y + 1, c); } } } else if (k === 'bubbles') { px(x, y, c); if (z > .7) { px(x + 2, y, c); px(x + 1, y - 1, c); px(x + 1, y + 1, 0xffd0c080); px(x, y, WHITE); } } else if (k === 'space' && sp > .5) { for (let j = 0; j < 4 * z; j++) px(x - Math.round(dx * j * .3), y - Math.round(dy * j * .3), c); } else px(x, y, c);
+    if (k === 'rain') { for (let j = 0; j < 5 * z; j++) px(x + (dx * j / 6.5 | 0), y + j, c); if (y > 130 && rnd() < .05) { px(x - 1, y, WHITE); px(x + 1, y, WHITE); } } else if (k === 'petals') { px(x, y, c); if (z > .6) px(x + 1, y + ((V.time * 6 + q.p | 0) & 1), c); if (z > .85) px(x, y + 1, 0xffb890f0); } else if (k === 'snow') { px(x, y, c); if (z > .7) { px(x + 1, y, c); if (z > .88) { px(x, y + 1, c); px(x + 1, y + 1, c); } } } else if (k === 'bubbles') { px(x, y, c); if (z > .7) { px(x + 2, y, c); px(x + 1, y - 1, c); px(x + 1, y + 1, 0xffd0c080); px(x, y, WHITE); } } else if (k === 'space' && sp > .5) { for (let j = 0; j < 4 * z; j++) px(x - Math.round(dx * j * .3), y - Math.round(dy * j * .3), c); } else px(x, y, c);
   }
 }
 function particles(dt) {
@@ -58,7 +62,11 @@ function drawScene() {
   if (G.tour) tourItems(items);
   if (G.challenge) challengeItems(items);
   else if (G.sprint?.ghost) addGhost(G.sprint, items);
-  renderWorld({ pos: Pl.pos, x: Pl.x, hor: Math.round(G.hor * K), items, hero: drawHero, lift: Pl.h * .35 }); weather(); flare(); particles(DT); if (HD) trafficPump(2.5);
+  renderWorld({ sky:G.tour?climateSky:null, pos: Pl.pos, x: Pl.x, hor: Math.round(G.hor * K), items, hero: drawHero, lift: Pl.h * .35 });
+  if(G.tour) climateOverlay();
+  weather();
+  if(!G.tour?.climate?.night && !(G.tour?.climate?.density > .2)) flare();
+  particles(DT); if (HD) trafficPump(2.5);
   if (G.shake > 0) { const a = Math.ceil(G.shake * 5 * K), dy = Math.round(Math.sin(G.frame * 2.1) * a), dx = Math.round(Math.cos(G.frame * 1.7) * a * .6); if (dy || dx) { backB.set(fb); for (let y = 0; y < H; y++) { const sy = clamp(y + dy, 0, H - 1); for (let x = 0; x < W; x++) fb[y * W + x] = backB[sy * W + clamp(x + dx, 0, W - 1)]; } } }
   if (G.flash > 0) { const l = G.flash * 60; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (bay(x, y) < l) fb[y * W + x] = WHITE; }
 }
@@ -105,7 +113,7 @@ function titleScreen() {
   }
   if (G.page === 1) { panel(50, 84, 220, 92, INKB, 46); text('BEST DRIVERS', 160, 90, YEL, { ...O, align: .5 }); store.d.scores.forEach(([n, s, st], i) => { const y = 104 + i * 13, c = [YEL, WHITE, WHITE, WHITE, WHITE][i]; text(`${i + 1}`, 66, y, PINK, O); text(n, 84, y, c, O); text(pad(s, 8), 196, y, c, { ...O, align: 1 }); text(st > 8 ? 'ALL CLEAR' : `STAGE ${st}`, 258, y, CYAN, { ...O, align: 1 }); }); if (G.frame & 32) text('PRESS ENTER', 160, 184, WHITE, { ...OL, align: .5 }); return; }
   if (G.page === 2) { panel(38, 82, 244, 98, INKB, 48); [['ARROWS / WASD', 'STEER, GAS, BRAKE'], ['GAMEPAD', 'STICK, A GAS, B BRAKE'], ['TOUCH', 'LEFT / RIGHT SIDE'], ['C', 'CRT FILTER ON / OFF'], ['P / ESC', 'PAUSE'], ['M', 'MUSIC ON / OFF'], ['H', '320X200 / HD, ON THIS MENU']].forEach(([a, b], i) => { text(a, 48, 87 + i * 13, YEL, O); text(b, 272, 87 + i * 13, WHITE, { ...O, align: 1 }); }); return; }
-  panel(66, 87, 188, 93, INKB, 44); MENU().forEach((m, i) => { const y = 91 + tourOrder.indexOf(i) * 11, on = G.menu === i; if (on) rect(UX(69), U(y - 2), U(182), U(12), 0xff702848); text(m, 160, y, on ? (G.frame & 8 ? YEL : WHITE) : 0xffd8c8c8, { ...OL, align: .5 }); if (on) { const a = G.frame >> 3 & 1; if (HD) { for (let j = 0; j < 13; j++) for (let k = 0; k < 7 - Math.abs(6 - j); k++) { px(UX(73) + a * 2 + k, U(y) + j, YEL); px(UX(247) - a * 2 - k, U(y) + j, YEL); } } else for (let j = 0; j < 7; j++) for (let k = 0; k < 4 - Math.abs(3 - j); k++) { px(73 + a + k, y + j, YEL); px(246 - a - k, y + j, YEL); } } }); text(G.menu === 1 ? STAGES[G.sprintSel || 0].name + '   /   SOLO 4.3 KM' : G.menu === 7 ? '5 LEGS   /   8 ROUTES   /   2 FLIGHTS' : G.menu === 6 ? arcadeTips[G.arcade || 0] : 'BEAT THE CLOCK. EIGHT WORLDS. ONE ROAD.', 160, 184, CYAN, { ...OL, align: .5 });
+  panel(66, 87, 188, 93, INKB, 44); MENU().forEach((m, i) => { const y = 91 + tourOrder.indexOf(i) * 11, on = G.menu === i; if (on) rect(UX(69), U(y - 2), U(182), U(12), 0xff702848); text(m, 160, y, on ? (G.frame & 8 ? YEL : WHITE) : 0xffd8c8c8, { ...OL, align: .5 }); if (on) { const a = G.frame >> 3 & 1; if (HD) { for (let j = 0; j < 13; j++) for (let k = 0; k < 7 - Math.abs(6 - j); k++) { px(UX(73) + a * 2 + k, U(y) + j, YEL); px(UX(247) - a * 2 - k, U(y) + j, YEL); } } else for (let j = 0; j < 7; j++) for (let k = 0; k < 4 - Math.abs(3 - j); k++) { px(73 + a + k, y + j, YEL); px(246 - a - k, y + j, YEL); } } }); text(G.menu === 1 ? STAGES[G.sprintSel || 0].name + '   /   SOLO 4.3 KM' : G.menu === 7 ? '5 LEGS   /   8 ROUTES   /   3 BONUSES' : G.menu === 6 ? arcadeTips[G.arcade || 0] : 'BEAT THE CLOCK. EIGHT WORLDS. ONE ROAD.', 160, 184, CYAN, { ...OL, align: .5 });
 }
 const LET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!.- ';
 function entryScreen() { drawScene(); shade(0, 0, W, H, INKB, 40); bigC('GREAT DRIVE', 160, 26, { h: 22, t: 4, sx: .85, shear: .18, ...CHROME }); text(`SCORE ${pad(G.score, 8)}`, 160, 62, YEL, { ...O, align: .5 }); text('ENTER YOUR INITIALS', 160, 78, WHITE, { ...O, align: .5 }); G.ini.forEach((c, i) => { const x = 116 + i * 44; bigC(LET[c] === ' ' ? '-' : LET[c], x, 98, { h: 30, t: 6, sx: .85, grad: i === G.inp ? ['#fff8a0', '#ffe030', '#ff9010'] : ['#c0d0ff', '#6080d0'], ol: '#180830' }); if (i === G.inp && G.frame & 16) rect(UX(x - 14), U(136), U(28), U(3), YEL); }); text('UP / DOWN LETTER    ENTER NEXT', 160, 156, CYAN, { ...O, align: .5 }); }
@@ -119,7 +127,7 @@ function draw() {
     case 'routeMap': tourDraw(false); break;
     case 'tourFinish': tourDraw(true); break;
     case 'interlude': interludeDraw(); break;
-    case 'flight': bonusDraw(G.flight); break;
+    case 'flight': if(G.interlude?.mode===2)hydroDraw(G.flight);else bonusDraw(G.flight); break;
     case 'bonusResult': if (G.challenge) challengeResult(); else flightResult(); break;
     case 'result': if (G.sprint.rival) rivalFinish(); else sprintResult(); break;
     case 'title': titleScreen(); break; case 'entry': entryScreen(); break; case 'goal': goalScreen(); break; case 'credits': creditScreen(); break;
