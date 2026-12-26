@@ -1,3 +1,4 @@
+// gcc -O2 -o syncheck src/synth.c tools/syncheck.c -lm -lz ; the references come from tools/audio.cjs GAME OUT s0
 // syncheck audio.dat song ref.f32 [out.f32]: the scenario of audio.cjs, compared with the original synthesiser
 #include "../src/synth.h"
 #include <math.h>

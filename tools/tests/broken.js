@@ -1,0 +1,3 @@
+startRun(0); setState('race'); let q = null; for (let i = 0; i < NSEG && !q; i++) for (const p of T.props[i] || []) if (p.s.o.soft && p.s.solid && Math.abs(p.x) < 12) { q = p; Pl.pos = (i - 6) * SEG; Pl.x = p.x; break; }
+const shot = () => { renderWorld({ pos: Pl.pos, x: Pl.x, hor: 84, items: [], hero() { } }); return Uint32Array.from(fb); }, a = shot(); q.gone = 1; BROKEN.push(q); nat.setGone(q.n, 1); const b = shot(); resetRun(0, 0); Pl.pos = 0; const d = (x, y) => { let n = 0; for (let i = 0; i < N; i++) if (x[i] !== y[i]) n++; return n; }; 
+nat.print('broken object: pixels changed', d(a, b), '| back after a new game: gone =', q.gone, 'list', BROKEN.length);

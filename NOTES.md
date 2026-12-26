@@ -1,5 +1,47 @@
 # SUNSTREAK sur Pinedra : notes de travail (26/12/2026)
 
+## Relais partenaire (26/12/2026) : à lire en premier
+
+**État.** Jouable de bout en bout en 320 x 200 sur PC et installé sur le MiSTer (0.1.0). L'utilisateur ne l'a pas encore essayé à la manette ; son retour décide de la suite. Dépôt privé `sukoshi1507/sunstreak-pinedra`, aucune release.
+
+**Règles de l'utilisateur**
+- Partir de la version navigateur, jamais de la GBA. Ne pas modifier `NEWG` : travailler depuis le clone `work/sunstreak-src` (`36dafa0`).
+- Aucune mention d'IA (README, commits, co-auteur). Commits signés `sukoshi1507` avec l'adresse noreply GitHub.
+- Pas de commit, push, release ni changement de visibilité sans sa demande. Le jeu est privé.
+- MiSTer partagé : vérifier que `/tmp/CORENAME` vaut `MENU` et que personne ne teste avant de lancer quoi que ce soit.
+
+**Où est quoi**
+- `src/main.c` : hôte (QuickJS, SDL2, manette, sauvegarde, file des sons) et fonctions `nat.*` appelées par le JavaScript.
+- `src/render.c` : route, décors, sprites. `src/synth.c` : son.
+- `tools/bundle.mjs` : assemble `game.js` ; chaque remplacement doit correspondre exactement une fois, sinon il s'arrête.
+- `tools/export.sh`, `audio.cjs`, `check.c` : fabriquent `game.dat`, `audio.dat`, `sizes.dat`. Après un changement du graphisme, supprimer `work/sunstreak-data` pour tout refaire.
+
+**Commandes, depuis ce dossier**
+```sh
+./build.sh ../work ../work/sunstreak-src            # ARM, dans work/sunstreak-card
+tools/build-pc.sh ../work ../work/sunstreak-src     # PC, dans work/sunstreak-pc
+T=100 tools/compare.sh ../work/sunstreak-src ../work/sunstreak-pc /tmp/cmp   # 76 images face au navigateur, environ 1 min
+(cd ../work/sunstreak-pc && SUNSTREAK_TEST=$OLDPWD/tools/tests/pad.js ./sunstreak)   # manette simulée ; aussi broken.js, bench.js, profile.js
+./deploy.sh ../work ADRESSE ; tools/live.sh ADRESSE 36   # installe, puis mesure sur le MiSTer
+```
+Attendu pour `compare.sh` : 76 images de chaque côté, moins de 1 % d'écart partout. `live.sh` range un script qui servait en version provisoire ; sous cette forme il n'a pas encore été lancé.
+
+**À faire, dans l'ordre**
+1. Recueillir l'essai de l'utilisateur : manette réelle, son, « Smooth picture », saccades (mondes concernés).
+2. Saccades restantes, surtout au début d'un monde. Pistes, non vérifiées : la préparation des grands sprites et `renderWorld` (environ 5 à 6 ms), qui pourrait partager le dessin entre les coeurs. Attention : le coeur 1 est déjà chargé (programme MiSTer, son, pilote).
+3. Mondes 1, 3, 5 et 7 : pas remesurés en conditions réelles depuis les dernières optimisations. Le 5 était le plus lourd. Générique de fin : jamais regardé.
+4. HD 640 x 360 depuis `643e245`, seulement après validation du 320 x 200 (voir plus bas).
+5. Publication : seulement si l'utilisateur la demande. Modèle : `release.sh` et `.ini` de `gunroar-pinedra`. Un dépôt privé ne marche pas avec update_all.
+
+**Pièges déjà rencontrés**
+- Tout fil créé par le jeu hérite du coeur 0, celui du jeu : le placer explicitement sur le coeur 1.
+- Une boucle de pixels en JavaScript coûte des millisecondes sur le MiSTer : la passer en C.
+- Comparer aussi le temps de calcul et le temps réel (`SUNSTREAK_STATS=1`) : un écart signale une interruption, pas un calcul lent.
+- L'état `gone` des objets existe des deux côtés (JavaScript et C) : toujours passer par `nat.setGone`.
+- Avec les tailles préparées en arrière-plan, les images varient un peu : `nat.exactSizes(1)` les rend exactes pour les comparaisons.
+
+Les sections suivantes sont le journal, de la plus ancienne à la plus récente ; en cas d'écart, ce relais prime.
+
 Prototype, pas encore jouable. Dépôt d'origine : `~/Documents/5Customs/NEWG` (privé, ne pas modifier d'ici, base `36dafa0`).
 Une autre session y prépare un mode HD 640x360.
 
