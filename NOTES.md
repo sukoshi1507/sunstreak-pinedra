@@ -282,7 +282,7 @@ Attendu pour `compare.sh` : 76 images de chaque côté, moins de 1 % d'écart pa
 
 Les sections suivantes sont le journal, de la plus ancienne à la plus récente ; en cas d'écart, ce relais prime.
 
-Prototype, pas encore jouable. Dépôt d'origine : `~/Documents/5Customs/NEWG` (privé, ne pas modifier d'ici, base `36dafa0`).
+Prototype, pas encore jouable. Dépôt d'origine : `~/Documents/5Customs/sunstreak` (public, appelé NEWG dans ces notes, ne pas modifier d'ici, base `36dafa0`).
 Une autre session y prépare un mode HD 640x360.
 
 - **Principe :** les règles et les écrans restent en JavaScript, exécutés par QuickJS (MIT) ; le dessin passe en C.
