@@ -71,3 +71,7 @@ Set `SUNSTREAK_REEXPORT=1` after artwork, track or sprite format changes. Music 
 The card trees are `../work/sunstreak-card` and `../work/sunstreak-card-hd`. When the shared MiSTer is idle at its menu, `./deploy.sh ../work HOST` installs the standard package. Append `--hd` for the separate HD package. Neither command starts the game.
 
 See [NOTES.md](NOTES.md) for measurements and remaining work.
+
+## License
+
+[MIT](LICENSE), for the port and the game's code, pictures and music. The builds include quickjs-ng, which has its own MIT license.
